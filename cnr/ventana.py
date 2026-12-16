@@ -3,6 +3,7 @@
 import shutil
 import sys
 import threading
+import tomllib
 import tkinter as tk
 import webbrowser
 from pathlib import Path
@@ -12,17 +13,24 @@ from . import __version__, bd
 from .fuentes import cargar, guardar_conexion
 
 URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
-VACIO = "······"
+VACIO = ""
 FUENTE = "Segoe UI"
 
 AYUDA = (
-    "CNr busca el código nacional libre más bajo para dar de alta un artículo "
-    "propio en Farmatic, sin que choque con ningún código que ya exista.\n\n"
-    "Uso: al abrirse ya muestra un código. Pulse ⧉ para copiarlo (o selecciónelo) "
-    "y péguelo en la ficha del artículo. «Generar otro» muestra el siguiente libre.\n\n"
-    "Configuración: Opciones → Conexión: el servidor SQL de Farmatic, un usuario de "
-    "solo lectura (botica_ro) y su contraseña.\n\n"
-    "CNr solo lee: nunca escribe nada en Farmatic."
+    ("Para qué sirve",
+     "Busca el código nacional libre más bajo para dar de alta un artículo propio en "
+     "Farmatic, sin que choque con ningún código que ya exista: artículos, bases "
+     "externas, sinónimos y el catálogo del Consejo."),
+    ("Cómo se usa",
+     "Al abrirse ya muestra un código. Pulse ⧉ para copiarlo, o selecciónelo y cópielo "
+     "a mano, y péguelo en la ficha del artículo. «Generar otro» muestra el siguiente "
+     "libre."),
+    ("Configuración",
+     "En Opciones → Conexión: el servidor SQL de Farmatic, un usuario de SQL Server y su "
+     "contraseña. La contraseña se guarda en el Administrador de credenciales de "
+     "Windows."),
+    ("Seguridad",
+     "CNr solo lee: nunca escribe nada en Farmatic."),
 )
 
 
@@ -36,12 +44,43 @@ def _recurso(*partes: str) -> Path | None:
     return None
 
 
-class Ventana(ttk.Frame):
+BLANCO = "#ffffff"
+VERDE = "#1f8a5b"
+VERDE_OSCURO = "#19744c"
+VERDE_APAGADO = "#a9cfbd"
+TINTA = "#0f3d2a"
+
+
+class Barra(tk.Canvas):
+    """Thin indeterminate bar drawn by hand: ttk's native bar cannot be thinned or recoloured."""
+
+    def __init__(self, padre, ancho: int) -> None:
+        super().__init__(padre, width=ancho, height=4, bg="#e4efe9", highlightthickness=0, bd=0)
+        self.ancho, self.pos, self.tarea = ancho, 0, None
+        self.tramo = self.create_rectangle(0, 0, ancho // 3, 4, fill=VERDE, width=0)
+
+    def start(self) -> None:
+        def paso() -> None:
+            self.pos = (self.pos + 6) % (self.ancho + self.ancho // 3)
+            x = self.pos - self.ancho // 3
+            self.coords(self.tramo, x, 0, x + self.ancho // 3, 4)
+            self.tarea = self.after(16, paso)
+        if self.tarea is None:
+            paso()
+
+    def stop(self) -> None:
+        if self.tarea is not None:
+            self.after_cancel(self.tarea)
+            self.tarea = None
+
+
+class Ventana(tk.Frame):
     def __init__(self, raiz: tk.Tk, ruta_config: Path) -> None:
-        super().__init__(raiz, padding=(28, 22, 28, 24))
+        super().__init__(raiz, bg=BLANCO, padx=24, pady=20)
         self.raiz, self.ruta_config = raiz, ruta_config
         raiz.title("CNr")
         raiz.resizable(False, False)
+        raiz.config(bg=BLANCO)
         icono = _recurso("cnr.ico") or _recurso("instalador", "cnr.ico")
         if icono:
             raiz.iconbitmap(default=str(icono))
@@ -49,15 +88,28 @@ class Ventana(ttk.Frame):
 
         self.libres: list[int] = []
         self.texto = tk.StringVar(value=VACIO)
-        # A read-only Entry: the code can also be selected and copied by hand.
-        self.campo = ttk.Entry(self, textvariable=self.texto, state="readonly", width=7,
-                               justify="right", font=(FUENTE, 26))
-        self.campo.grid(row=0, column=0, sticky="ew")
-        ttk.Style().configure("Copia.TButton", font=("Segoe UI Symbol", 16))
-        self.copia = ttk.Button(self, text="⧉", width=3, command=self.copiar, style="Copia.TButton")
-        self.copia.grid(row=0, column=1, sticky="ns", padx=(8, 0))
-        self.otro = ttk.Button(self, text="Generar otro", command=self.siguiente)
-        self.otro.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 0), ipady=4)
+        # A borderless read-only Entry: the code can also be selected and copied by hand.
+        self.campo = tk.Entry(self, textvariable=self.texto, state="readonly", width=7,
+                              justify="right", font=(FUENTE + " Semibold", 30), fg=TINTA,
+                              readonlybackground=BLANCO, relief="flat", bd=0,
+                              highlightthickness=0, selectbackground="#cfe6da",
+                              selectforeground=TINTA)
+        self.campo.grid(row=0, column=0, sticky="e")
+        self.copia = tk.Button(self, text="⧉", command=self.copiar, font=("Segoe UI Symbol", 20),
+                               fg=VERDE, bg=BLANCO, activeforeground=VERDE_OSCURO,
+                               activebackground="#eef5f1", disabledforeground=VERDE_APAGADO,
+                               relief="flat", bd=0, width=2, cursor="hand2", takefocus=0)
+        self.copia.grid(row=0, column=1, padx=(10, 0))
+        self.otro = tk.Button(self, text="Generar otro", command=self.siguiente,
+                              font=(FUENTE, 11), fg=BLANCO, bg=VERDE, activeforeground=BLANCO,
+                              activebackground=VERDE_OSCURO, disabledforeground=BLANCO,
+                              relief="flat", bd=0, cursor="hand2", pady=8)
+        self.otro.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(16, 0))
+        self.otro.bind("<Enter>", lambda _e: self._sobre(True))
+        self.otro.bind("<Leave>", lambda _e: self._sobre(False))
+        self.update_idletasks()
+        # Loading bar: laid over the code's place, so the window never changes size.
+        self.carga = Barra(self, self.campo.winfo_reqwidth() - 8)
 
         menu = tk.Menu(raiz)
         opciones = tk.Menu(menu, tearoff=0)
@@ -72,12 +124,45 @@ class Ventana(ttk.Frame):
         raiz.config(menu=menu)
         raiz.bind("<Return>", lambda _e: self.copiar())
 
-        raiz.after(100, self.buscar if ruta_config.exists() else self.conexion)
+        raiz.after(100, self._arrancar)
+
+    def _sobre(self, dentro: bool) -> None:
+        if str(self.otro["state"]) != "disabled":
+            self.otro.config(bg=VERDE_OSCURO if dentro else VERDE)
+
+    def _arrancar(self) -> None:
+        """Search at once; fill a missing server silently; ask only for what is missing."""
+        if self.ruta_config.exists():
+            try:
+                con = tomllib.loads(self.ruta_config.read_text(encoding="utf-8")).get("conexion", {})
+            except Exception:
+                con = {}
+            servidor, usuario = str(con.get("servidor", "")), str(con.get("usuario", ""))
+            if not servidor and usuario and hasattr(bd, "detectar_servidor"):
+                detectado = bd.detectar_servidor()
+                if detectado:
+                    try:
+                        guardar_conexion(self.ruta_config, detectado, usuario)
+                        servidor = detectado
+                    except Exception:
+                        pass
+            if servidor and usuario:
+                self.buscar()
+                return
+        self.conexion()
 
     # --- search ---------------------------------------------------------------
     def _ocupado(self, si: bool) -> None:
-        for boton in (self.copia, self.otro):
-            boton.state(["disabled"] if si else ["!disabled"])
+        estado = "disabled" if si else "normal"
+        self.copia.config(state=estado)
+        self.otro.config(state=estado, bg=VERDE_APAGADO if si else VERDE)
+        if si:
+            self.texto.set(VACIO)
+            self.carga.place(in_=self.campo, relx=1.0, rely=0.5, x=-4, anchor="e")
+            self.carga.start()
+        else:
+            self.carga.stop()
+            self.carga.place_forget()
         self.raiz.config(cursor="watch" if si else "")
 
     def buscar(self) -> None:
@@ -123,13 +208,15 @@ class Ventana(ttk.Frame):
             self.raiz.clipboard_clear()
             self.raiz.clipboard_append(f"{self.libres[0]:06d}")
             self.campo.select_range(0, "end")
+            self.copia.config(text="✓")
+            self.after(1000, lambda: self.copia.config(text="⧉"))
 
     # --- menus ----------------------------------------------------------------
     def conexion(self) -> None:
         Conexion(self)
 
     def ayuda(self) -> None:
-        messagebox.showinfo("Cómo se usa CNr", AYUDA, parent=self.raiz)
+        Ayuda(self.raiz)
 
     def acerca_de(self) -> None:
         if messagebox.askyesno(
@@ -139,6 +226,34 @@ class Ventana(ttk.Frame):
             parent=self.raiz,
         ):
             webbrowser.open(URL_PROYECTO)
+
+
+class Ayuda(tk.Toplevel):
+    """Short help: one bold heading per section."""
+
+    def __init__(self, raiz: tk.Tk) -> None:
+        super().__init__(raiz)
+        self.title("Ayuda de CNr")
+        self.resizable(False, False)
+        self.transient(raiz)
+        marco = ttk.Frame(self, padding=(28, 22, 28, 22))
+        marco.grid()
+        ttk.Label(marco, text="CNr", font=(FUENTE, 18, "bold")).grid(row=0, column=0, sticky="w")
+        ttk.Label(marco, text="Códigos nacionales libres para Farmatic", foreground="#555555",
+                  font=(FUENTE, 10)).grid(row=1, column=0, sticky="w", pady=(0, 6))
+        fila = 2
+        for titulo, texto in AYUDA:
+            ttk.Label(marco, text=titulo, font=(FUENTE, 10, "bold")).grid(
+                row=fila, column=0, sticky="w", pady=(12, 2))
+            ttk.Label(marco, text=texto, font=(FUENTE, 10), wraplength=380, justify="left").grid(
+                row=fila + 1, column=0, sticky="w")
+            fila += 2
+        cerrar = ttk.Button(marco, text="Cerrar", command=self.destroy, default="active")
+        cerrar.grid(row=fila, column=0, sticky="e", pady=(18, 0))
+        cerrar.focus_set()
+        self.bind("<Return>", lambda _e: self.destroy())
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.grab_set()
 
 
 class Conexion(tk.Toplevel):
@@ -151,14 +266,14 @@ class Conexion(tk.Toplevel):
         self.resizable(False, False)
         self.transient(ventana.raiz)
 
-        servidor, usuario = "", "botica_ro"
+        servidor, usuario = "", ""
         if ventana.ruta_config.exists():
-            try:
-                cfg = cargar(ventana.ruta_config)
-                servidor, usuario = cfg.servidor, cfg.usuario
+            try:  # raw read: a config without server or user does not load
+                con = tomllib.loads(ventana.ruta_config.read_text(encoding="utf-8")).get("conexion", {})
+                servidor, usuario = str(con.get("servidor", "")), str(con.get("usuario", ""))
             except Exception:
                 pass
-        if not servidor or servidor == "NOMBRE-DEL-SERVIDOR":
+        if not servidor:
             servidor = (bd.detectar_servidor() if hasattr(bd, "detectar_servidor") else None) or ""
 
         marco = ttk.Frame(self, padding=(24, 20, 24, 20))
