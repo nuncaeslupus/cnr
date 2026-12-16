@@ -68,22 +68,50 @@ def buscar(conn, cfg: Config) -> list[int]:
     return codigos_libres(leer_usados(conn, cfg), cfg.desde, cfg.hasta, cfg.cantidad)
 
 
-def columnas_sin_revisar(columnas: list[str], cfg: Config) -> list[str]:
-    """Code-looking columns that are neither a configured source nor explicitly ignored."""
+def _tabla(columna: str) -> str:
+    return columna.rsplit(".", 1)[0].lower()
+
+
+def tablas_con_codigos(columnas: list[str], cfg: Config) -> set[str]:
+    """Tables (base.esquema.tabla) with a code-looking column that is not a source or ignored."""
     conocidas = {f.clave for f in cfg.fuentes} | cfg.ignorar
-    return sorted(
-        c
+    return {
+        _tabla(c)
         for c in columnas
         if c.lower() not in conocidas
+        and _tabla(c) not in cfg.ignorar
         and any(fnmatch.fnmatch(c.lower().rsplit(".", 1)[-1], p) for p in cfg.patrones_columna)
+    }
+
+
+def leer_revisadas(cfg: Config) -> set[str] | None:
+    """Reviewed-table snapshot, or None when it was never taken."""
+    if cfg.ruta_revisadas is None or not cfg.ruta_revisadas.exists():
+        return None
+    lineas = cfg.ruta_revisadas.read_text(encoding="utf-8").splitlines()
+    return {l.strip().lower() for l in lineas if l.strip() and not l.startswith("#")}
+
+
+def guardar_revisadas(cfg: Config, tablas: set[str]) -> None:
+    cfg.ruta_revisadas.parent.mkdir(parents=True, exist_ok=True)
+    cfg.ruta_revisadas.write_text(
+        "# Tablas con códigos ya revisadas por CNr. Una por línea: base.esquema.tabla\n"
+        + "".join(f"{t}\n" for t in sorted(tablas)),
+        encoding="utf-8",
     )
 
 
-def descubrir(conn, cfg: Config) -> list[str]:
-    """List every code-looking column in the configured databases that nobody reviewed yet.
+def tablas_nuevas(columnas: list[str], cfg: Config) -> list[str]:
+    """Code tables that appeared since the snapshot. The first run takes the snapshot."""
+    actuales = tablas_con_codigos(columnas, cfg)
+    revisadas = leer_revisadas(cfg)
+    if revisadas is None:
+        guardar_revisadas(cfg, actuales)
+        return []
+    return sorted(actuales - revisadas)
 
-    Catches tables that appear after an update (e.g. a new external base).
-    """
+
+def leer_columnas(conn, cfg: Config) -> list[str]:
     cur = conn.cursor()
     columnas: list[str] = []
     marcadores = ",".join("?" * len(TIPOS_CODIGO))
@@ -94,4 +122,14 @@ def descubrir(conn, cfg: Config) -> list[str]:
             *TIPOS_CODIGO,
         )
         columnas += [f"{base}.{s}.{t}.{c}" for s, t, c in cur.fetchall()]
-    return columnas_sin_revisar(columnas, cfg)
+    return columnas
+
+
+def descubrir(conn, cfg: Config) -> list[str]:
+    """Code tables that appeared after the snapshot (e.g. a new external base after an update)."""
+    return tablas_nuevas(leer_columnas(conn, cfg), cfg)
+
+
+def aceptar_nuevas(conn, cfg: Config) -> None:
+    """Mark every current code table as reviewed."""
+    guardar_revisadas(cfg, tablas_con_codigos(leer_columnas(conn, cfg), cfg))

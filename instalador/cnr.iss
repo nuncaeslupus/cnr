@@ -11,6 +11,9 @@ SetupIconFile=cnr.ico
 PrivilegesRequired=admin
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+[Dirs]
+; Users must be able to write the reviewed-tables snapshot next to config.toml.
+Name: "{commonappdata}\CNr"; Permissions: users-modify
 [Files]
 Source: "..\dist\CNr\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "..\config.ejemplo.toml"; DestDir: "{commonappdata}\CNr"

@@ -12,10 +12,11 @@ Un código está libre si no aparece en ninguna de las `[[fuentes]]` de `config.
 (por defecto `Articu`, `Impor`, `Sinonimo` (también como EAN 847000…) y `ArticuMonoDosis`).
 Solo busca dentro del rango `[busqueda]` (por defecto 1-99999, el de los códigos internos).
 
-**Tablas nuevas.** Cada búsqueda revisa también los metadatos de las bases de
-`[descubrir]` y avisa si hay columnas con aspecto de código (`*codigo*`, `*ean*`…) que no
-estén ni en `[[fuentes]]` ni en `ignorar`. Así una base externa nueva no pasa
-desapercibida: se añade a una lista o a la otra.
+**Tablas nuevas.** La primera vez, CNr guarda una foto de las tablas que tienen columnas
+con aspecto de código (`tablas-revisadas.txt`, junto a `config.toml`). Desde entonces,
+cada búsqueda avisa solo si aparece una tabla nueva, por ejemplo una base externa tras una
+actualización de Farmatic. Si guarda códigos de artículo se añade a `[[fuentes]]`; si no,
+se marca como revisada (*Opciones*, o `cnr descubrir --aceptar`).
 
 ## Instalación
 
@@ -29,7 +30,8 @@ desapercibida: se añade a una lista o a la otra.
 
 ```
 python -m cnr buscar          # lista de códigos libres
-python -m cnr descubrir       # columnas con códigos sin revisar (sale con 1 si hay)
+python -m cnr descubrir       # tablas nuevas con códigos (sale con 1 si hay)
+python -m cnr descubrir --aceptar
 python -m cnr guardar-clave
 ```
 

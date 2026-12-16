@@ -60,6 +60,8 @@ class Config:
     bases_descubrir: list[str] = field(default_factory=list)
     patrones_columna: list[str] = field(default_factory=list)
     ignorar: set[str] = field(default_factory=set)
+    # Snapshot of tables already reviewed; discovery only warns about tables not in it.
+    ruta_revisadas: Path | None = None
 
 
 def cargar(ruta: Path) -> Config:
@@ -87,4 +89,5 @@ def cargar(ruta: Path) -> Config:
         bases_descubrir=bases,
         patrones_columna=[p.lower() for p in des.get("columnas", [])],
         ignorar={i.lower() for i in des.get("ignorar", [])},
+        ruta_revisadas=ruta.parent / des.get("revisadas", "tablas-revisadas.txt"),
     )

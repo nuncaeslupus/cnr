@@ -22,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--version", action="version", version=f"CNr {__version__}")
     p.add_argument("orden", nargs="?", default="ventana",
                    choices=["ventana", "buscar", "descubrir", "guardar-clave"])
+    p.add_argument("--aceptar", action="store_true",
+                   help="con «descubrir»: marca todas las tablas actuales como revisadas")
     args = p.parse_args(argv)
 
     if args.orden == "ventana":
@@ -37,10 +39,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         conn = bd.conectar(cfg)
         if args.orden == "descubrir":
+            if args.aceptar:
+                bd.aceptar_nuevas(conn, cfg)
+                print("Tablas marcadas como revisadas.")
+                return 0
             nuevas = bd.descubrir(conn, cfg)
-            for c in nuevas:
-                print(c)
-            print(f"{len(nuevas)} columnas con aspecto de código sin revisar.", file=sys.stderr)
+            for t in nuevas:
+                print(t)
+            print(f"{len(nuevas)} tablas nuevas con códigos sin revisar.", file=sys.stderr)
             return 1 if nuevas else 0
         for cn in bd.buscar(conn, cfg):
             print(formatear(cn))

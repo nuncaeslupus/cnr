@@ -76,7 +76,7 @@ class Ventana(ttk.Frame):
                 self.lista.insert("end", f" {formatear(cn)}")
             texto = f"{len(libres)} códigos libres. Doble clic para copiar."
             if sin_revisar:
-                texto += f"\n¡Atención! {len(sin_revisar)} columnas nuevas sin revisar (Opciones)."
+                texto += f"\n¡Atención! {len(sin_revisar)} tablas nuevas con códigos (Opciones)."
             self.estado.config(text=texto)
 
         self._en_segundo_plano(trabajo, mostrar)
@@ -90,20 +90,33 @@ class Ventana(ttk.Frame):
             finally:
                 conn.close()
 
-        def mostrar(columnas: list[str]) -> None:
+        def mostrar(tablas: list[str]) -> None:
             self.estado.config(text="Revisión terminada.")
-            if not columnas:
-                messagebox.showinfo("CNr", "No hay columnas nuevas sin revisar.")
+            if not tablas:
+                messagebox.showinfo("CNr", "No hay tablas nuevas con códigos.")
                 return
-            messagebox.showwarning(
+            aceptar = messagebox.askyesno(
                 "CNr",
-                "Estas columnas parecen guardar códigos y no se consultan ni se han descartado.\n"
-                "Añádalas a [[fuentes]] o a [descubrir] ignorar en config.toml:\n\n"
-                + "\n".join(columnas[:40])
-                + ("\n…" if len(columnas) > 40 else ""),
+                "Estas tablas han aparecido después de la última revisión y parecen guardar "
+                "códigos. Si alguna guarda códigos de artículo, añádala a [[fuentes]] en "
+                "config.toml.\n\n"
+                + "\n".join(tablas[:40])
+                + ("\n…" if len(tablas) > 40 else "")
+                + "\n\n¿Marcarlas como revisadas?",
             )
+            if aceptar:
+                self._en_segundo_plano(self._aceptar, lambda _r: self.estado.config(
+                    text="Tablas marcadas como revisadas."))
 
         self._en_segundo_plano(trabajo, mostrar)
+
+    def _aceptar(self) -> None:
+        cfg = cargar(self.ruta_config)
+        conn = bd.conectar(cfg)
+        try:
+            bd.aceptar_nuevas(conn, cfg)
+        finally:
+            conn.close()
 
     def copiar(self, _evento) -> None:
         sel = self.lista.curselection()

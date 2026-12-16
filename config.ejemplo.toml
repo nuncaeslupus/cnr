@@ -58,5 +58,7 @@ columna = "CODIGO"
 # Bases donde buscar columnas con aspecto de código que nadie ha revisado.
 bases = ["Farmatic", "Consejo"]
 columnas = ["*codigo*", "*idarticu*", "*sinonimo*", "*nacional*", "cn", "*_cn", "cn_*", "*ean*"]
-# Columnas revisadas que NO guardan códigos de artículo (base.esquema.tabla.columna).
+# Fichero con la foto de tablas ya revisadas (relativo a este config).
+revisadas = "tablas-revisadas.txt"
+# Columnas o tablas que nunca hay que avisar (base.esquema.tabla[.columna]).
 ignorar = []

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from cnr.bd import columnas_sin_revisar
+from cnr.bd import tablas_nuevas
 from cnr.fuentes import Config, Fuente, cargar
 
 EJEMPLO = Path(__file__).parent.parent / "config.ejemplo.toml"
@@ -42,17 +42,32 @@ def test_ean_source_extracts_cn_from_847000_barcodes():
     assert "LIKE '847000_______'" in Fuente("F", "Sinonimo", "Sinonimo", "ean13").sql()
 
 
-def test_discovery_reports_only_unreviewed_code_columns():
-    cfg = Config(
+def _cfg(tmp_path):
+    return Config(
         servidor="x",
         fuentes=[Fuente("Farmatic", "Articu", "IdArticu")],
         patrones_columna=["*codigo*", "*idarticu*"],
         ignorar={"farmatic.dbo.venta.codigocaja"},
+        ruta_revisadas=tmp_path / "revisadas.txt",
     )
-    columnas = [
-        "Farmatic.dbo.Articu.IdArticu",       # configured
-        "Farmatic.dbo.Venta.CodigoCaja",      # ignored
-        "Farmatic.dbo.Venta.Importe",         # not code-like
-        "Farmatic.dbo.BaseExtNueva.Codigo",   # new: must be reported
-    ]
-    assert columnas_sin_revisar(columnas, cfg) == ["Farmatic.dbo.BaseExtNueva.Codigo"]
+
+
+ANTES = [
+    "Farmatic.dbo.Articu.IdArticu",   # configured source
+    "Farmatic.dbo.Venta.CodigoCaja",  # ignored
+    "Farmatic.dbo.Venta.Importe",     # not code-like
+    "Farmatic.dbo.Impor.Codigo",      # code table present at the first run
+]
+
+
+def test_first_run_takes_snapshot_and_warns_nothing(tmp_path):
+    cfg = _cfg(tmp_path)
+    assert tablas_nuevas(ANTES, cfg) == []
+    assert "farmatic.dbo.impor" in cfg.ruta_revisadas.read_text(encoding="utf-8")
+
+
+def test_new_code_table_after_snapshot_is_reported(tmp_path):
+    cfg = _cfg(tmp_path)
+    tablas_nuevas(ANTES, cfg)
+    despues = ANTES + ["Farmatic.dbo.BaseExtNueva.Codigo", "Farmatic.dbo.Otra.Importe"]
+    assert tablas_nuevas(despues, cfg) == ["farmatic.dbo.baseextnueva"]
