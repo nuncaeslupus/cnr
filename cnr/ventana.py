@@ -1,5 +1,6 @@
 """Small Tk window: shows the lowest free code, copies it, generates another."""
 
+import os
 import shutil
 import sys
 import threading
@@ -10,7 +11,8 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 from . import __version__, actualizar, bd
-from .fuentes import borrar_conexion, cargar, guardar_conexion
+from .fuentes import (borrar_conexion, cargar, detectar_con_farmatic, guardar_conexion,
+                      marcar_detectar)
 
 URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
 VACIO = ""
@@ -65,7 +67,8 @@ def _mezcla(a: str, b: str, t: float) -> str:
 class Pulso(tk.Label):
     """«Conectando…» fading slowly between two greys: connecting is what takes the time."""
 
-    CLARO, OSCURO = "#8fc7ab", "#1f8a5b"
+    # Both ends stay above 4.5:1 contrast on white (WCAG AA), so it reads at every moment.
+    CLARO, OSCURO = "#6b716e", "#2f3532"
 
     def __init__(self, padre) -> None:
         super().__init__(padre, text="Conectando…", font=(FUENTE + " Semibold", 13), bg=BLANCO,
@@ -116,6 +119,7 @@ class Ventana(tk.Frame):
         self.grid()
 
         self.libres: list[int] = []
+        self.conn = None  # kept open between batches, so «Generar otro» never reconnects
         self.texto = tk.StringVar(value=VACIO)
         # A borderless read-only Entry: the code can also be selected and copied by hand.
         self.campo = tk.Entry(self, textvariable=self.texto, state="readonly", width=7,
@@ -123,7 +127,7 @@ class Ventana(tk.Frame):
                               readonlybackground=BLANCO, relief="flat", bd=0,
                               highlightthickness=0, selectbackground="#cfe6da",
                               selectforeground=TINTA)
-        tk.Label(self, text="Código Nacional libre", font=(FUENTE, 9), fg="#8a8f8c", bg=BLANCO,
+        tk.Label(self, text="Código Nacional libre", font=(FUENTE, 10), fg="#5f6562", bg=BLANCO,
                  bd=0, padx=0).grid(row=0, column=0, sticky="e")
         # Update marker: empty (but laid out) until a newer release exists, so nothing moves.
         self.aviso = tk.Label(self, text="", font=("Segoe UI Symbol", 10), fg=VERDE, bg=BLANCO,
@@ -150,7 +154,6 @@ class Ventana(tk.Frame):
         menu = tk.Menu(raiz)
         opciones = tk.Menu(menu, tearoff=0)
         opciones.add_command(label="Conexión…", command=self.conexion)
-        opciones.add_command(label="Restablecer conexión…", command=self.restablecer)
         self.buscar_novedades = tk.BooleanVar(value=not self._marca_sin_novedades().exists())
         if actualizar.disponible():
             opciones.add_checkbutton(label="Buscar actualizaciones", variable=self.buscar_novedades,
@@ -182,31 +185,37 @@ class Ventana(tk.Frame):
         return bool(str(con.get("servidor", "")).strip() and str(con.get("usuario", "")).strip())
 
     def _arrancar(self) -> None:
-        """Search at once when configured. The first time, take Farmatic's own server and login;
-        ask only when they cannot be found."""
+        """Saved connection: use it. First run: try Farmatic's own, quietly. Otherwise ask."""
         if self._conexion_completa():
             self.buscar()
-            return
-        self._ocupado(True)
+        elif detectar_con_farmatic(self.ruta_config):
+            self._ocupado(True)
 
-        def trabajo() -> None:
-            servidor, login = bd.detectar_servidor(), bd.login_farmatic()
-            self.raiz.after(0, lambda: self._primera_vez(servidor, login))
+            def trabajo() -> None:
+                try:
+                    servidor, login = bd.detectar_servidor(), bd.login_farmatic()
+                    if not (servidor and login):
+                        raise LookupError("Farmatic no está configurado en este PC.")
+                    conn = bd.conectar(_config_con(self.ruta_config, servidor, login[0]))
+                except Exception:
+                    self.raiz.after(0, lambda: (self._ocupado(False), self.conexion()))
+                    return
+                self.raiz.after(0, lambda: self._primera_vez(servidor, login[0], conn))
 
-        threading.Thread(target=trabajo, daemon=True).start()
-
-    def _primera_vez(self, servidor: str | None, login: tuple[str, str] | None) -> None:
-        self._ocupado(False)
-        if servidor and login:
-            try:
-                _crear_config(self.ruta_config)
-                guardar_conexion(self.ruta_config, servidor, login[0])
-            except Exception:
-                self.conexion()
-                return
-            self.buscar()
+            threading.Thread(target=trabajo, daemon=True).start()
         else:
             self.conexion()
+
+    def _primera_vez(self, servidor: str, usuario: str, conn) -> None:
+        try:
+            _crear_config(self.ruta_config)
+            guardar_conexion(self.ruta_config, servidor, usuario)
+        except Exception as exc:
+            conn.close()
+            self._ocupado(False)
+            messagebox.showerror("CNr", str(exc), parent=self.raiz)
+            return
+        self.buscar(conn)
 
     # --- search ---------------------------------------------------------------
     def _ocupado(self, si: bool) -> None:
@@ -222,28 +231,44 @@ class Ventana(tk.Frame):
             self.carga.place_forget()
         self.raiz.config(cursor="watch" if si else "")
 
-    def buscar(self) -> None:
+    def cerrar_conexion(self) -> None:
+        if self.conn is not None:
+            try:
+                self.conn.close()
+            except Exception:
+                pass
+            self.conn = None
+
+    def buscar(self, conn=None) -> None:
+        """A fresh search from the lowest code; `conn` is one just opened and tested."""
+        self.cerrar_conexion()
         self._ocupado(True)
 
         def trabajo() -> None:
+            nueva, conectado = conn, conn is not None
             try:
                 cfg = cargar(self.ruta_config)
-                conn = bd.conectar(cfg)
-                try:
-                    resultado, error = bd.buscar(conn, cfg), None
-                finally:
-                    conn.close()
+                if nueva is None:
+                    nueva = bd.conectar(cfg)
+                    conectado = True
+                resultado, error = bd.buscar(nueva, cfg), None
             except Exception as exc:
                 resultado, error = None, exc
-            self.raiz.after(0, lambda: self._fin(resultado, error))
+                if nueva is not None:
+                    nueva.close()
+                    nueva = None
+            self.raiz.after(0, lambda: self._fin(resultado, error, nueva, not conectado))
 
         threading.Thread(target=trabajo, daemon=True).start()
 
-    def _fin(self, libres, error) -> None:
+    def _fin(self, libres, error, conn=None, sin_conexion=False) -> None:
         self._ocupado(False)
+        self.conn = conn
         if error is not None:
             self.texto.set(VACIO)
             messagebox.showerror("CNr", str(error), parent=self.raiz)
+            if sin_conexion:  # could not even connect: the fix is in the connection
+                self.conexion()
             return
         self.libres = libres
         if not libres:
@@ -259,8 +284,55 @@ class Ventana(tk.Frame):
         elif len(self.libres) > 1:
             self.libres.pop(0)
             self.texto.set(f"{self.libres[0]:06d}")
+        elif self.libres:
+            self._mas(self.libres[0])
         else:
             self.buscar()
+
+    def _mas(self, ultimo: int) -> None:
+        """Next batch after the last code shown, on the open connection: no «Conectando…»."""
+        for boton in (self.copia, self.otro):
+            boton.config(state="disabled")
+        self.otro.config(bg=VERDE_APAGADO)
+        self.raiz.config(cursor="watch")
+
+        def trabajo() -> None:
+            conn = self.conn
+            try:
+                cfg = cargar(self.ruta_config)
+                try:
+                    if conn is None:
+                        raise ConnectionError
+                    resultado = bd.buscar(conn, cfg, despues_de=ultimo)
+                except Exception:  # the connection went stale while idle: open it again once
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                    conn = bd.conectar(cfg)
+                    resultado = bd.buscar(conn, cfg, despues_de=ultimo)
+                error = None
+            except Exception as exc:
+                resultado, error, conn = None, exc, None
+            self.raiz.after(0, lambda: self._fin_mas(resultado, error, conn))
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _fin_mas(self, libres, error, conn) -> None:
+        self.conn = conn
+        for boton in (self.copia, self.otro):
+            boton.config(state="normal")
+        self.otro.config(bg=VERDE)
+        self.raiz.config(cursor="")
+        if error is not None:
+            messagebox.showerror("CNr", str(error), parent=self.raiz)
+        elif not libres:
+            messagebox.showinfo("CNr", "No quedan más códigos libres en el rango configurado.",
+                                parent=self.raiz)
+        else:
+            self.libres = libres
+            self.texto.set(f"{libres[0]:06d}")
 
     def copiar(self) -> None:
         if self.libres:
@@ -343,26 +415,6 @@ class Ventana(tk.Frame):
             return
         self.raiz.destroy()
 
-    def restablecer(self) -> None:
-        """Forget server, user and saved password, as on a first run."""
-        if not messagebox.askyesno(
-                "CNr", "Se borrarán el servidor, el usuario y la contraseña guardada, "
-                "como si CNr se abriera por primera vez. ¿Continuar?", parent=self.raiz):
-            return
-        try:
-            if self.ruta_config.exists():
-                try:
-                    bd.borrar_clave(cargar(self.ruta_config))
-                except ValueError:  # already without server or user: nothing stored for it
-                    pass
-                borrar_conexion(self.ruta_config)
-        except Exception as exc:
-            messagebox.showerror("CNr", str(exc), parent=self.raiz)
-            return
-        self.libres = []
-        self.texto.set(VACIO)
-        self.conexion()
-
     def ayuda(self) -> None:
         Ayuda(self.raiz)
 
@@ -433,8 +485,10 @@ class Ayuda(tk.Toplevel):
 
 
 class Conexion(tk.Toplevel):
-    """Server, user and password. Server and user can be taken from Farmatic; a password typed
-    here goes to Windows Credential Manager and is never shown."""
+    """Server, user and password. Nothing runs by itself: «Detectar con Farmatic» fills the three
+    fields on demand, «Borrar» forgets the connection at once (after asking), and «Guardar» only
+    closes once the connection works.
+    A typed password goes to Windows Credential Manager; a saved one shows as dots, never as text."""
 
     def __init__(self, ventana: Ventana) -> None:
         super().__init__(ventana.raiz)
@@ -451,106 +505,163 @@ class Conexion(tk.Toplevel):
             except Exception:
                 pass
 
-        marco = ttk.Frame(self, padding=(24, 20, 24, 20))
+        marco = ttk.Frame(self, padding=(24, 20, 24, 18))
         marco.grid()
         self.servidor = tk.StringVar(value=servidor)
         self.usuario = tk.StringVar(value=usuario)
         self.clave = tk.StringVar()
-
-        ttk.Label(marco, text="Servidor").grid(row=0, column=0, sticky="w", pady=4)
-        self.lista = ttk.Combobox(marco, textvariable=self.servidor, width=26)
-        self.lista.grid(row=0, column=1, sticky="ew", padx=(12, 0), pady=4)
-        self.detectar = ttk.Button(marco, text="Detectar con Farmatic", command=self.buscar_servidores)
-        self.detectar.grid(row=1, column=1, sticky="e", pady=(0, 6))
+        entradas = []
         for fila, (etiqueta, variable, oculto) in enumerate(
-                (("Usuario", self.usuario, ""), ("Contraseña", self.clave, "•")), start=2):
+                (("Servidor", self.servidor, ""), ("Usuario", self.usuario, ""),
+                 ("Contraseña", self.clave, "•"))):
             ttk.Label(marco, text=etiqueta).grid(row=fila, column=0, sticky="w", pady=4)
-            entrada = ttk.Entry(marco, textvariable=variable, show=oculto, width=28)
+            entrada = ttk.Entry(marco, textvariable=variable, show=oculto, width=30)
             entrada.grid(row=fila, column=1, sticky="ew", padx=(12, 0), pady=4)
+            entradas.append(entrada)
+        clave = entradas[2]
         # Placeholder dots: typing replaces them; left alone, the password is not changed.
-        # Another user means another password, so the dots go.
-        self.usuario.trace_add("write", lambda *_a: self.clave.get() == RELLENO and self.clave.set(""))
-        entrada.bind("<FocusIn>", lambda _e: entrada.select_range(0, "end")
-                     if self.clave.get() == RELLENO else None)
+        # Another server or user means another password, so the dots go.
+        for variable in (self.servidor, self.usuario):
+            variable.trace_add("write", lambda *_a: self.clave.get() == RELLENO and self.clave.set(""))
+        clave.bind("<FocusIn>", lambda _e: clave.select_range(0, "end")
+                   if self.clave.get() == RELLENO else None)
+
+        acciones = ttk.Frame(marco)
+        acciones.grid(row=3, column=1, sticky="w", padx=(12, 0), pady=(6, 0))
+        ttk.Button(acciones, text="Detectar con Farmatic", command=self.detectar).grid(row=0, column=0)
+        ttk.Button(acciones, text="Borrar", command=self.borrar).grid(row=0, column=1, padx=(8, 0))
+        self.estado = ttk.Label(marco, text="", foreground="#5f6562")
+        self.estado.grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
         botones = ttk.Frame(marco)
-        botones.grid(row=4, column=0, columnspan=2, sticky="e", pady=(16, 0))
+        botones.grid(row=5, column=0, columnspan=2, sticky="e", pady=(10, 0))
         ttk.Button(botones, text="Cancelar", command=self.destroy).grid(row=0, column=0)
-        ttk.Button(botones, text="Guardar", command=self.guardar, default="active").grid(
-            row=0, column=1, padx=(8, 0))
+        self.boton_guardar = ttk.Button(botones, text="Guardar", command=self.guardar,
+                                        default="active")
+        self.boton_guardar.grid(row=0, column=1, padx=(8, 0))
         self.bind("<Return>", lambda _e: self.guardar())
         self.bind("<Escape>", lambda _e: self.destroy())
         centrar(self, ventana.raiz)
-        self.lista.focus_set()
+        entradas[1 if servidor and not usuario else 0].focus_set()
         self.grab_set()
-        self.buscar_servidores(rellenar=not servidor, avisar=False)
         if servidor and usuario:
             self._comprobar_clave()
 
     def _comprobar_clave(self) -> None:
-        """Show placeholder dots when a password is already available (only whether, never which)."""
+        """Dots when a password is already available for this server and user (whether, never which)."""
+        try:
+            cfg = cargar(self.ventana.ruta_config)
+            hay = bool(bd.clave_guardada(cfg) or bd.clave_de_farmatic(cfg) or bd.clave_de_botica(cfg))
+        except Exception:
+            hay = False
+        if hay:
+            self.clave.set(RELLENO)
+
+    def detectar(self) -> None:
+        """Fill the three fields from Farmatic's own settings on this PC (a local read: instant)."""
+        servidor, login = bd.detectar_servidor(), bd.login_farmatic()
+        if not (servidor and login):
+            messagebox.showinfo("CNr", "En este PC no hay una conexión de Farmatic que se pueda "
+                                "usar. Escriba el servidor, el usuario y la contraseña.", parent=self)
+            return
+        self.servidor.set(servidor)
+        self.usuario.set(login[0])
+        self.clave.set(RELLENO)  # Farmatic's password is read again on each connection
+
+    def borrar(self) -> None:
+        if messagebox.askyesno(
+                "CNr", "Se borrarán el servidor, el usuario y la contraseña guardada, y CNr se "
+                "quedará sin conexión hasta que la vuelva a configurar aquí. ¿Continuar?",
+                parent=self):
+            self._sin_conexion()
+
+    def guardar(self) -> None:
+        servidor = bd.normalizar_servidor(self.servidor.get())
+        usuario, clave = self.usuario.get().strip(), self.clave.get()
+        if not (servidor and usuario):
+            messagebox.showerror("CNr", "Faltan el servidor o el usuario.", parent=self)
+            return
+        escrita = clave if clave and clave != RELLENO else None
+        self.boton_guardar.state(["disabled"])
+        self.estado.config(text="Probando la conexión…")
+        self.config(cursor="watch")
         ruta = self.ventana.ruta_config
 
         def trabajo() -> None:
             try:
-                cfg = cargar(ruta)
-                hay = bool(bd.clave_guardada(cfg) or bd.clave_de_farmatic(cfg))
-            except Exception:
-                hay = False
+                conn, error = bd.conectar(_config_con(ruta, servidor, usuario), escrita), None
+            except Exception as exc:
+                conn, error = None, exc
             try:
-                self.after(0, lambda: hay and not self.clave.get() and self.clave.set(RELLENO))
-            except (RuntimeError, tk.TclError):
-                pass
-
-        threading.Thread(target=trabajo, daemon=True).start()
-
-    def buscar_servidores(self, rellenar: bool = True, avisar: bool = True) -> None:
-        """Fill the server list in the background: Farmatic's own server first."""
-        if not hasattr(bd, "listar_servidores"):
-            return
-        self.detectar.state(["disabled"])
-        self.detectar.config(text="Buscando…")
-
-        def trabajo() -> None:
-            try:
-                encontrados = bd.listar_servidores()
-            except Exception:
-                encontrados = []
-            login = bd.login_farmatic() if rellenar else None
-            try:
-                self.after(0, lambda: self._servidores(encontrados, rellenar, avisar, login))
+                self.after(0, lambda: self._probada(servidor, usuario, escrita, conn, error))
             except (RuntimeError, tk.TclError):  # dialog closed meanwhile
-                pass
+                if conn is not None:
+                    conn.close()
 
         threading.Thread(target=trabajo, daemon=True).start()
 
-    def _servidores(self, encontrados: list[str], rellenar: bool, avisar: bool,
-                    login: tuple[str, str] | None = None) -> None:
-        if not self.winfo_exists():
+    def _probada(self, servidor, usuario, escrita, conn, error) -> None:
+        self.config(cursor="")
+        self.boton_guardar.state(["!disabled"])
+        if error is not None:
+            self.estado.config(text="")
+            messagebox.showerror("CNr", str(error), parent=self)
             return
-        self.detectar.state(["!disabled"])
-        self.detectar.config(text="Detectar con Farmatic")
-        self.lista.config(values=encontrados)
-        if encontrados and rellenar:
-            self.servidor.set(encontrados[0])
-        if login:  # Farmatic's own user; its password is read again on each connection
-            self.usuario.set(login[0])
-            self.clave.set(RELLENO)
-        elif not encontrados and avisar:
-            messagebox.showinfo("CNr", "No se ha encontrado ningún servidor de Farmatic. "
-                                "Escriba su nombre.", parent=self)
-
-    def guardar(self) -> None:
         ruta = self.ventana.ruta_config
         try:
             _crear_config(ruta)
-            guardar_conexion(ruta, bd.normalizar_servidor(self.servidor.get()), self.usuario.get())
-            if self.clave.get() and self.clave.get() != RELLENO:
-                bd.guardar_clave(cargar(ruta), self.clave.get())
+            guardar_conexion(ruta, servidor, usuario)
+            marcar_detectar(ruta, True)
+            if escrita:
+                bd.guardar_clave(cargar(ruta), escrita)
         except Exception as exc:
+            conn.close()
+            self.estado.config(text="")
             messagebox.showerror("CNr", str(exc), parent=self)
             return
         self.destroy()
-        self.ventana.buscar()
+        self.ventana.buscar(conn)
+
+    def _sin_conexion(self) -> None:
+        """Forget the connection and never fill it in by itself again."""
+        ruta = self.ventana.ruta_config
+        try:
+            if ruta.exists():
+                try:
+                    bd.borrar_clave(cargar(ruta))
+                except ValueError:  # already without server or user: nothing saved for it
+                    pass
+                borrar_conexion(ruta)
+            else:
+                _crear_config(ruta)
+            marcar_detectar(ruta, False)
+        except Exception as exc:
+            messagebox.showerror("CNr", str(exc), parent=self)
+            return
+        self.ventana.cerrar_conexion()
+        self.ventana.libres = []
+        self.ventana.texto.set(VACIO)
+        self.destroy()
+
+
+def _config_con(ruta: Path, servidor: str, usuario: str):
+    """The configuration as it would be with this server and user, without saving it."""
+    import tempfile
+
+    origen = ruta if ruta.exists() else _recurso("config.ejemplo.toml")
+    if origen is None:
+        raise RuntimeError("Falta config.ejemplo.toml junto al programa.")
+    fd, nombre = tempfile.mkstemp(suffix=".toml")
+    os.close(fd)
+    prueba = Path(nombre)
+    try:
+        shutil.copyfile(origen, prueba)
+        guardar_conexion(prueba, servidor, usuario)
+        cfg = cargar(prueba)
+    finally:
+        prueba.unlink(missing_ok=True)
+    # Keep the real paths (reviewed-tables list) next to the real config.
+    from dataclasses import replace
+    return replace(cfg, ruta_revisadas=ruta.parent / cfg.ruta_revisadas.name)
 
 
 def _crear_config(ruta: Path) -> None:
