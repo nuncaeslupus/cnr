@@ -88,7 +88,7 @@ instalador y lo publica en *Releases*.
 ## Historia
 
 CNr 0.1 (2016, Python 2.7) calculaba mal el dígito de control en la mayoría de códigos y se
-conectaba con una contraseña escrita en el propio programa. La versión 2 lo sustituye
+conectaba con una contraseña escrita en el propio programa. Esta versión lo sustituye
 entera.
 
 ## Licencia
