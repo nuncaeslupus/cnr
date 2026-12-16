@@ -4,6 +4,9 @@
   #define Version "0.0.0"
 #endif
 [Setup]
+; Fixed for good: later installers upgrade in place only with the same AppId. "CNr" is Inno's
+; default here, so copies installed before this line was written upgrade too.
+AppId=CNr
 AppName=CNr
 AppVersion={#Version}
 AppPublisher=Ivan Marcos
@@ -17,6 +20,7 @@ OutputDir=..\dist
 OutputBaseFilename=CNr-instalador-{#Version}
 SetupIconFile=cnr.ico
 PrivilegesRequired=admin
+CloseApplications=yes
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Dirs]
@@ -31,3 +35,6 @@ Name: "{group}\CNr"; Filename: "{app}\CNr.exe"
 Name: "{autodesktop}\CNr"; Filename: "{app}\CNr.exe"; Tasks: escritorio
 [Tasks]
 Name: escritorio; Description: "Crear un acceso directo en el escritorio"
+[Run]
+; Also runs after a silent update, so CNr reopens by itself.
+Filename: "{app}\CNr.exe"; Description: "Abrir CNr"; Flags: nowait postinstall

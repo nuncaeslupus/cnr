@@ -43,4 +43,7 @@ jobs:
         run: |
           $setup = Get-ChildItem dist\CNr-instalador-*.exe | Select-Object -First 1
           if (-not $setup) { throw "No se ha generado el instalador." }
-          gh release create $env:GITHUB_REF_NAME $setup.FullName --title "CNr $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
+          # The updater checks the download against this hash before running it.
+          $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($setup.Name)" | Out-File -Encoding ascii "$($setup.FullName).sha256"
+          gh release create $env:GITHUB_REF_NAME $setup.FullName "$($setup.FullName).sha256" --title "CNr $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
