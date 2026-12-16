@@ -1,0 +1,52 @@
+# Configuración de CNr. Copie este fichero a C:\ProgramData\CNr\config.toml y adáptelo.
+# Nada de lo que hay aquí es propio de una farmacia concreta salvo [conexion].
+
+[conexion]
+servidor = "NOMBRE-DEL-SERVIDOR"     # equipo\instancia del SQL Server de Farmatic
+usuario = "botica_ro"                # login de solo lectura; CNr se niega a usar 'sa'
+confiar_certificado = true           # SQL Server local con certificado autofirmado
+# La contraseña no va aquí: se guarda con «cnr guardar-clave» o desde Opciones,
+# en el Administrador de credenciales de Windows.
+
+[busqueda]
+desde = 1          # rango de códigos internos donde buscar huecos
+hasta = 99999      # por debajo de 100000 no hay códigos nacionales reales
+cantidad = 20
+
+# Tablas donde un código ya está cogido. formato: cn6 (6 cifras), cn7 (6 cifras + dígito
+# de control) o ean13 (847000 + CN + dígito).
+[[fuentes]]
+base = "Farmatic"
+tabla = "Articu"
+columna = "IdArticu"
+
+[[fuentes]]
+base = "Farmatic"
+tabla = "Impor"
+columna = "Codigo"
+
+[[fuentes]]
+base = "Farmatic"
+tabla = "Sinonimo"
+columna = "Sinonimo"
+
+[[fuentes]]
+base = "Farmatic"
+tabla = "Sinonimo"
+columna = "Sinonimo"
+formato = "ean13"
+
+[[fuentes]]
+base = "Farmatic"
+tabla = "ArticuMonoDosis"
+columna = "IdElemAux"
+
+# PENDIENTE: catálogo del Consejo y tablas de bases externas (nombres por confirmar
+# con «cnr descubrir» en el servidor).
+
+[descubrir]
+# Bases donde buscar columnas con aspecto de código que nadie ha revisado.
+bases = ["Farmatic", "Consejo"]
+columnas = ["*codigo*", "*idarticu*", "*sinonimo*", "*nacional*", "cn", "*_cn", "cn_*", "*ean*"]
+# Columnas revisadas que NO guardan códigos de artículo (base.esquema.tabla.columna).
+ignorar = []

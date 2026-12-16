@@ -1,0 +1,87 @@
+"""Configuration: which tables hold codes, and the read-only SQL that reads them."""
+
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# A code column can store the CN in three shapes; each needs its own extraction.
+FORMATOS = ("cn6", "cn7", "ean13")
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_$#@ ]{0,127}$")
+
+
+@dataclass(frozen=True)
+class Fuente:
+    base: str
+    tabla: str
+    columna: str
+    formato: str = "cn6"
+    esquema: str = "dbo"
+
+    def __post_init__(self) -> None:
+        for nombre in (self.base, self.esquema, self.tabla, self.columna):
+            if not _IDENT.match(nombre):
+                raise ValueError(f"Nombre no válido en la configuración: {nombre!r}")
+        if self.formato not in FORMATOS:
+            raise ValueError(f"Formato desconocido {self.formato!r}; use uno de {FORMATOS}")
+
+    @property
+    def clave(self) -> str:
+        return f"{self.base}.{self.esquema}.{self.tabla}.{self.columna}".lower()
+
+    def sql(self) -> str:
+        """SELECT returning the distinct CNs (int) of this column inside [?, ?]."""
+        t = f"[{self.base}].[{self.esquema}].[{self.tabla}]"
+        c = f"LTRIM(RTRIM(CAST([{self.columna}] AS varchar(40))))"
+        if self.formato == "cn6":
+            expr, filtro = f"TRY_CONVERT(int, {c})", f"LEN({c}) BETWEEN 1 AND 6"
+        elif self.formato == "cn7":
+            expr, filtro = f"TRY_CONVERT(int, LEFT({c}, 6))", f"LEN({c}) = 7"
+        else:
+            expr, filtro = f"TRY_CONVERT(int, SUBSTRING({c}, 7, 6))", f"{c} LIKE '847000_______'"
+        return (
+            f"SELECT DISTINCT {expr} AS cn FROM {t} WITH (NOLOCK) "
+            f"WHERE {filtro} AND {expr} BETWEEN ? AND ?"
+        )
+
+
+@dataclass
+class Config:
+    servidor: str
+    usuario: str = "botica_ro"
+    confiar_certificado: bool = True
+    desde: int = 1
+    hasta: int = 99_999
+    cantidad: int = 20
+    fuentes: list[Fuente] = field(default_factory=list)
+    bases_descubrir: list[str] = field(default_factory=list)
+    patrones_columna: list[str] = field(default_factory=list)
+    ignorar: set[str] = field(default_factory=set)
+
+
+def cargar(ruta: Path) -> Config:
+    datos = tomllib.loads(ruta.read_text(encoding="utf-8"))
+    con, bus, des = datos.get("conexion", {}), datos.get("busqueda", {}), datos.get("descubrir", {})
+    if not con.get("servidor"):
+        raise ValueError(f"Falta [conexion] servidor en {ruta}")
+    if con.get("usuario", "botica_ro").lower() == "sa":
+        raise ValueError("CNr no se conecta con 'sa'. Use un login de solo lectura (botica_ro).")
+    fuentes = [Fuente(**f) for f in datos.get("fuentes", [])]
+    if not fuentes:
+        raise ValueError(f"No hay ninguna [[fuentes]] en {ruta}")
+    bases = des.get("bases", sorted({f.base for f in fuentes}))
+    for base in bases:
+        if not _IDENT.match(base):
+            raise ValueError(f"Nombre de base no válido: {base!r}")
+    return Config(
+        servidor=con["servidor"],
+        usuario=con.get("usuario", "botica_ro"),
+        confiar_certificado=con.get("confiar_certificado", True),
+        desde=bus.get("desde", 1),
+        hasta=bus.get("hasta", 99_999),
+        cantidad=bus.get("cantidad", 20),
+        fuentes=fuentes,
+        bases_descubrir=bases,
+        patrones_columna=[p.lower() for p in des.get("columnas", [])],
+        ignorar={i.lower() for i in des.get("ignorar", [])},
+    )

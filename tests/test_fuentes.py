@@ -1,0 +1,56 @@
+from pathlib import Path
+
+import pytest
+
+from cnr.bd import columnas_sin_revisar
+from cnr.fuentes import Config, Fuente, cargar
+
+EJEMPLO = Path(__file__).parent.parent / "config.ejemplo.toml"
+
+
+def test_example_config_loads():
+    cfg = cargar(EJEMPLO)
+    assert cfg.usuario == "botica_ro"
+    assert {f.formato for f in cfg.fuentes} == {"cn6", "ean13"}
+
+
+def test_sa_login_is_refused(tmp_path):
+    ruta = tmp_path / "c.toml"
+    ruta.write_text(EJEMPLO.read_text(encoding="utf-8").replace('"botica_ro"', '"SA"', 1), encoding="utf-8")
+    with pytest.raises(ValueError, match="sa"):
+        cargar(ruta)
+
+
+@pytest.mark.parametrize("malo", ["Articu]; DROP TABLE x--", "a.b", "1abc"])
+def test_identifiers_are_validated(malo):
+    with pytest.raises(ValueError):
+        Fuente("Farmatic", malo, "IdArticu")
+
+
+def test_sql_is_select_only_and_parameterised():
+    for formato in ("cn6", "cn7", "ean13"):
+        sql = Fuente("Consejo", "Tabla", "Col", formato).sql()
+        assert sql.startswith("SELECT DISTINCT ") and sql.count("?") == 2
+        assert "[Consejo].[dbo].[Tabla]" in sql
+        for palabra in ("INSERT", "UPDATE", "DELETE", "EXEC", "DROP"):
+            assert palabra not in sql.upper()
+
+
+def test_ean_source_extracts_cn_from_847000_barcodes():
+    assert "LIKE '847000_______'" in Fuente("F", "Sinonimo", "Sinonimo", "ean13").sql()
+
+
+def test_discovery_reports_only_unreviewed_code_columns():
+    cfg = Config(
+        servidor="x",
+        fuentes=[Fuente("Farmatic", "Articu", "IdArticu")],
+        patrones_columna=["*codigo*", "*idarticu*"],
+        ignorar={"farmatic.dbo.venta.codigocaja"},
+    )
+    columnas = [
+        "Farmatic.dbo.Articu.IdArticu",       # configured
+        "Farmatic.dbo.Venta.CodigoCaja",      # ignored
+        "Farmatic.dbo.Venta.Importe",         # not code-like
+        "Farmatic.dbo.BaseExtNueva.Codigo",   # new: must be reported
+    ]
+    assert columnas_sin_revisar(columnas, cfg) == ["Farmatic.dbo.BaseExtNueva.Codigo"]

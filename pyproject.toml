@@ -1,0 +1,22 @@
+[project]
+name = "cnr"
+dynamic = ["version"]
+description = "Códigos nacionales libres para Farmatic (solo lectura)"
+requires-python = ">=3.11"
+dependencies = ["pyodbc>=5", "keyring>=25"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyinstaller>=6"]
+
+[project.scripts]
+cnr = "cnr.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = {attr = "cnr.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["cnr*"]
