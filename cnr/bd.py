@@ -84,7 +84,19 @@ def conectar(cfg: Config):
         "ApplicationIntent=ReadOnly;APP=CNr;"
         + ("TrustServerCertificate=yes;" if cfg.confiar_certificado else "")
     )
-    conn = pyodbc.connect(cadena, autocommit=True, readonly=True, timeout=10)
+    try:
+        conn = pyodbc.connect(cadena, autocommit=True, readonly=True, timeout=10)
+    except pyodbc.Error as exc:
+        estado = exc.args[0] if exc.args else ""
+        if estado in ("28000", "42000"):
+            raise RuntimeError(
+                f"El servidor {cfg.servidor} ha rechazado el usuario {cfg.usuario}. "
+                "Revise la contraseña (Opciones)."
+            ) from exc
+        raise RuntimeError(
+            f"No se puede conectar con el servidor {cfg.servidor}. "
+            "Compruebe que está encendido y que el nombre de config.toml es correcto."
+        ) from exc
     conn.timeout = 60
     return conn
 
