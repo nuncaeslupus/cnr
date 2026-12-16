@@ -14,6 +14,8 @@ from .fuentes import borrar_conexion, cargar, guardar_conexion
 
 URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
 VACIO = ""
+# Shown (as dots) in the password field when one is already available; never a real password.
+RELLENO = "\u2063" * 8
 FUENTE = "Segoe UI"
 # Code font: fixed-width digits that read as a plain sans (no slashed or dotted zero).
 FUENTE_CODIGO = "Segoe UI"  # regular weight has tabular digits: the code never shifts
@@ -283,13 +285,40 @@ class Ventana(tk.Frame):
         Ayuda(self.raiz)
 
     def acerca_de(self) -> None:
-        if messagebox.askyesno(
-            "Acerca de CNr",
-            f"CNr {__version__}\nCódigos nacionales libres para Farmatic.\n\n"
-            f"{URL_PROYECTO}\n\n¿Abrir la página del proyecto?",
-            parent=self.raiz,
-        ):
-            webbrowser.open(URL_PROYECTO)
+        AcercaDe(self.raiz)
+
+
+class AcercaDe(tk.Toplevel):
+    """Name, version, one line on what it does, and the project link."""
+
+    def __init__(self, raiz: tk.Tk) -> None:
+        super().__init__(raiz)
+        self.title("Acerca de CNr")
+        self.resizable(False, False)
+        self.transient(raiz)
+        marco = ttk.Frame(self, padding=(32, 24, 32, 22))
+        marco.grid()
+        ttk.Label(marco, text="CNr", font=(FUENTE, 22, "bold"), foreground=TINTA).grid(
+            row=0, column=0, sticky="w")
+        ttk.Label(marco, text=f"Versión {__version__}", foreground="#6b6b6b",
+                  font=(FUENTE, 10)).grid(row=1, column=0, sticky="w")
+        ttk.Label(marco, text="Códigos nacionales libres para Farmatic.", font=(FUENTE, 11),
+                  wraplength=320, justify="left").grid(row=2, column=0, sticky="w", pady=(16, 2))
+        ttk.Label(marco, text="Solo lee: nunca escribe nada en Farmatic.", foreground="#555555",
+                  font=(FUENTE, 10)).grid(row=3, column=0, sticky="w")
+        ttk.Label(marco, text="Proyecto", font=(FUENTE, 10, "bold")).grid(
+            row=4, column=0, sticky="w", pady=(18, 2))
+        enlace = ttk.Label(marco, text=URL_PROYECTO.removeprefix("https://"), foreground=VERDE,
+                           font=(FUENTE, 10, "underline"), cursor="hand2")
+        enlace.grid(row=5, column=0, sticky="w")
+        enlace.bind("<Button-1>", lambda _e: webbrowser.open(URL_PROYECTO))
+        cerrar = ttk.Button(marco, text="Cerrar", command=self.destroy, default="active")
+        cerrar.grid(row=6, column=0, sticky="e", pady=(22, 0))
+        cerrar.focus_set()
+        self.bind("<Return>", lambda _e: self.destroy())
+        self.bind("<Escape>", lambda _e: self.destroy())
+        centrar(self, raiz)
+        self.grab_set()
 
 
 class Ayuda(tk.Toplevel):
@@ -356,6 +385,11 @@ class Conexion(tk.Toplevel):
             ttk.Label(marco, text=etiqueta).grid(row=fila, column=0, sticky="w", pady=4)
             entrada = ttk.Entry(marco, textvariable=variable, show=oculto, width=28)
             entrada.grid(row=fila, column=1, sticky="ew", padx=(12, 0), pady=4)
+        # Placeholder dots: typing replaces them; left alone, the password is not changed.
+        # Another user means another password, so the dots go.
+        self.usuario.trace_add("write", lambda *_a: self.clave.get() == RELLENO and self.clave.set(""))
+        entrada.bind("<FocusIn>", lambda _e: entrada.select_range(0, "end")
+                     if self.clave.get() == RELLENO else None)
         botones = ttk.Frame(marco)
         botones.grid(row=4, column=0, columnspan=2, sticky="e", pady=(16, 0))
         ttk.Button(botones, text="Cancelar", command=self.destroy).grid(row=0, column=0)
@@ -367,6 +401,25 @@ class Conexion(tk.Toplevel):
         self.lista.focus_set()
         self.grab_set()
         self.buscar_servidores(rellenar=not servidor, avisar=False)
+        if servidor and usuario:
+            self._comprobar_clave()
+
+    def _comprobar_clave(self) -> None:
+        """Show placeholder dots when a password is already available (only whether, never which)."""
+        ruta = self.ventana.ruta_config
+
+        def trabajo() -> None:
+            try:
+                cfg = cargar(ruta)
+                hay = bool(bd.clave_guardada(cfg) or bd.clave_de_farmatic(cfg))
+            except Exception:
+                hay = False
+            try:
+                self.after(0, lambda: hay and not self.clave.get() and self.clave.set(RELLENO))
+            except (RuntimeError, tk.TclError):
+                pass
+
+        threading.Thread(target=trabajo, daemon=True).start()
 
     def buscar_servidores(self, rellenar: bool = True, avisar: bool = True) -> None:
         """Fill the server list in the background: Farmatic's own server first."""
@@ -399,7 +452,7 @@ class Conexion(tk.Toplevel):
             self.servidor.set(encontrados[0])
         if login:  # Farmatic's own user; its password is read again on each connection
             self.usuario.set(login[0])
-            self.clave.set("")
+            self.clave.set(RELLENO)
         elif not encontrados and avisar:
             messagebox.showinfo("CNr", "No se ha encontrado ningún servidor de Farmatic. "
                                 "Escriba su nombre.", parent=self)
@@ -409,7 +462,7 @@ class Conexion(tk.Toplevel):
         try:
             _crear_config(ruta)
             guardar_conexion(ruta, bd.normalizar_servidor(self.servidor.get()), self.usuario.get())
-            if self.clave.get():
+            if self.clave.get() and self.clave.get() != RELLENO:
                 bd.guardar_clave(cargar(ruta), self.clave.get())
         except Exception as exc:
             messagebox.showerror("CNr", str(exc), parent=self)
