@@ -23,7 +23,9 @@ se marca como revisada (*Opciones*, o `cnr descubrir --aceptar`).
 1. Ejecutar `CNr-instalador-<versión>.exe` (crea el acceso directo y
    `C:\ProgramData\CNr\config.toml`).
 2. Editar `config.toml`: el nombre del servidor.
-3. Abrir CNr → *Opciones* → *Guardar contraseña…* (se guarda en el Administrador de
+3. Si el equipo ya tiene Botica Suite configurado, CNr usa la contraseña de `botica_ro` que
+   Botica guarda cifrada para ese usuario de Windows y no hay que hacer nada más. Si no,
+   abrir CNr → *Opciones* → *Guardar contraseña…* (se guarda en el Administrador de
    credenciales de Windows, nunca en el fichero).
 
 ## Línea de órdenes

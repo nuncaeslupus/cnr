@@ -1,6 +1,8 @@
 """SQL Server access. Only SELECT statements and catalog metadata: never writes."""
 
 import fnmatch
+import os
+from pathlib import Path
 
 from .codigos import codigos_libres
 from .fuentes import Config
@@ -13,6 +15,41 @@ def clave_guardada(cfg: Config) -> str | None:
     import keyring  # Windows Credential Manager (DPAPI-protected)
 
     return keyring.get_password(SERVICIO_CLAVE, f"{cfg.servidor}:{cfg.usuario}")
+
+
+def _dpapi_descifrar(datos: bytes) -> bytes:
+    """CryptUnprotectData for the current Windows user (no entropy)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    entrada = Blob(len(datos), ctypes.cast(ctypes.create_string_buffer(datos, len(datos)),
+                                           ctypes.POINTER(ctypes.c_char)))
+    salida = Blob()
+    if not ctypes.windll.crypt32.CryptUnprotectData(
+        ctypes.byref(entrada), None, None, None, None, 0, ctypes.byref(salida)
+    ):
+        raise ctypes.WinError()
+    try:
+        return ctypes.string_at(salida.pbData, salida.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(salida.pbData)
+
+
+def clave_de_botica(cfg: Config) -> str | None:
+    """Password Botica Suite already keeps for botica_ro (DPAPI, current user), if present.
+
+    Same file and format as Botica.Farmatic ReadonlyLoginSecret: hex of the DPAPI blob of the
+    UTF-16LE password, at %LOCALAPPDATA%\\Botica\\secrets\\botica_ro.dpapi.
+    """
+    if cfg.usuario.lower() != "botica_ro" or "LOCALAPPDATA" not in os.environ:
+        return None
+    ruta = Path(os.environ["LOCALAPPDATA"]) / "Botica" / "secrets" / "botica_ro.dpapi"
+    if not ruta.exists():
+        return None
+    return _dpapi_descifrar(bytes.fromhex(ruta.read_text(encoding="ascii").strip())).decode("utf-16-le")
 
 
 def guardar_clave(cfg: Config, clave: str) -> None:
@@ -36,7 +73,7 @@ def _driver() -> str:
 def conectar(cfg: Config):
     import pyodbc
 
-    clave = clave_guardada(cfg)
+    clave = clave_guardada(cfg) or clave_de_botica(cfg)
     if clave is None:
         raise RuntimeError(
             f"No hay contraseña guardada para {cfg.usuario} en {cfg.servidor}. "
