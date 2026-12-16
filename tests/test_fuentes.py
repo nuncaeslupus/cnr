@@ -129,3 +129,17 @@ def test_reset_empties_server_and_user_only(tmp_path, EJEMPLO):
         cargar(ruta)
     assert texto.replace("servidor = ''", "").count("[[fuentes]]") == EJEMPLO.read_text(
         encoding="utf-8").count("[[fuentes]]")
+
+
+def test_login_from_connection_string():
+    from cnr.bd import login_de_valores
+
+    valores = {"ServerName": r"\\SRV", "Cadena": "Provider=SQLOLEDB;Data Source=SRV;User ID=sa;Password=x;y"}
+    assert login_de_valores(valores) == ("sa", "x")
+
+
+def test_login_from_separate_values():
+    from cnr.bd import login_de_valores
+
+    assert login_de_valores({"ServerName": "SRV", "UserName": "sa", "Password": ""}) == ("sa", "")
+    assert login_de_valores({"ServerName": "SRV"}) is None

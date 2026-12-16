@@ -3,8 +3,10 @@
 Busca **códigos nacionales libres** para dar de alta artículos internos en Farmatic.
 Al abrirse muestra el código libre más bajo; ⧉ lo copia y *Generar otro* da el siguiente.
 
-Es **de solo lectura**: solo lanza `SELECT`. Funciona con el usuario de SQL Server que
-tenga la farmacia (el de Farmatic suele ser `sa`); si se puede, mejor uno de solo lectura.
+Es **de solo lectura**: solo lanza `SELECT`. La primera vez se conecta sola con el servidor,
+el usuario y la contraseña que Farmatic usa en ese PC (los lee del registro en cada conexión
+y no los guarda en ningún sitio). Si se prefiere otro usuario, por ejemplo uno de solo
+lectura, se escribe en *Opciones › Conexión*.
 
 ## Qué comprueba
 
@@ -21,10 +23,10 @@ columnas de código se tienen en cuenta solas, sin preguntar.
 
 1. Ejecutar `CNr-instalador-<versión>.exe` (crea el acceso directo y
    `C:\ProgramData\CNr\config.toml`).
-2. Abrir CNr → *Opciones* → *Conexión…*: servidor, usuario (`botica_ro`) y contraseña.
-   Si el equipo ya tiene Botica Suite configurado, la contraseña no hace falta: CNr usa la
-   que Botica guarda cifrada. La contraseña se guarda en el Administrador de credenciales
-   de Windows, nunca en el fichero.
+2. Abrir CNr. Si en el PC está Farmatic, no hay que configurar nada. Si no lo encuentra,
+   abre *Conexión*: servidor, usuario y contraseña. La contraseña se guarda en el
+   Administrador de credenciales de Windows, nunca en el fichero.
+3. *Opciones › Restablecer conexión…* lo deja como recién instalado.
 
 ## Línea de órdenes
 
@@ -33,6 +35,7 @@ python -m cnr buscar          # lista de códigos libres
 python -m cnr descubrir       # tablas nuevas con códigos (sale con 1 si hay)
 python -m cnr descubrir --aceptar
 python -m cnr guardar-clave
+python -m cnr farmatic        # qué valores de login de Farmatic ve (solo nombres, nunca la contraseña)
 ```
 
 ## Desarrollo

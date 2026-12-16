@@ -1,4 +1,4 @@
-"""Command line: `cnr` opens the window; `cnr buscar`, `cnr descubrir`, `cnr guardar-clave`."""
+"""Command line: `cnr` opens the window; `cnr buscar`, `cnr descubrir`, `cnr guardar-clave`, `cnr farmatic`."""
 
 import argparse
 import getpass
@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--config", type=Path, default=ruta_config_por_defecto())
     p.add_argument("--version", action="version", version=f"CNr {__version__}")
     p.add_argument("orden", nargs="?", default="ventana",
-                   choices=["ventana", "buscar", "descubrir", "guardar-clave"])
+                   choices=["ventana", "buscar", "descubrir", "guardar-clave", "farmatic"])
     p.add_argument("--aceptar", action="store_true",
                    help="con «descubrir»: marca todas las tablas actuales como revisadas")
     args = p.parse_args(argv)
@@ -30,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
         from .ventana import abrir
 
         return abrir(args.config)
+    if args.orden == "farmatic":  # value names only, never the password
+        print("\n".join(bd.diagnostico_farmatic()))
+        return 0
 
     try:
         cfg = cargar(args.config)

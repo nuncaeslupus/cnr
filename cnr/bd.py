@@ -60,24 +60,17 @@ def guardar_clave(cfg: Config, clave: str) -> None:
     keyring.set_password(SERVICIO_CLAVE, f"{cfg.servidor}:{cfg.usuario}", clave)
 
 
-# Where Farmatic records its SQL server. Same paths in every Farmatic install, so constants.
-# Only the ServerName value is read: these keys also hold credentials, which CNr never touches.
+# Where Farmatic records its SQL server and login. Same paths in every Farmatic install, so
+# constants. The login is read only to connect (the pharmacist chose this, 2026-12-16): it is
+# never written to disk, logged or shown, and CNr only ever runs SELECT with it.
 _ULTIMO_LOGIN = ("Farmatic", "Settings", "LastLogin")  # under HKCU\Software\<vendor>\...
 _CLAVE_AGENTE = r"SOFTWARE\WOW6432Node\Consoft\ConsoftSqlExpressAgent\Settings\DefaultLoginFarmatic"
 
 
-def _servidores_registro() -> list[str]:
-    """Candidate server names: the last one Farmatic used on this PC first, then Consoft's agent."""
+def _rutas_ultimo_login() -> list[str]:
+    """HKCU paths of Farmatic's last login, under any vendor key."""
     import winreg
 
-    def leer(raiz, ruta: str) -> str | None:
-        try:
-            with winreg.OpenKey(raiz, ruta) as clave:
-                return normalizar_servidor(str(winreg.QueryValueEx(clave, "ServerName")[0])) or None
-        except OSError:
-            return None
-
-    candidatos = []
     sufijo = "\\".join(_ULTIMO_LOGIN)
     rutas = [f"Software\\{sufijo}"]
     try:
@@ -91,10 +84,97 @@ def _servidores_registro() -> list[str]:
                 i += 1
     except OSError:
         pass
-    for ruta in rutas:
-        candidatos.append(leer(winreg.HKEY_CURRENT_USER, ruta))
-    candidatos.append(leer(winreg.HKEY_LOCAL_MACHINE, _CLAVE_AGENTE))
-    return [c for c in dict.fromkeys(candidatos) if c]
+    return list(dict.fromkeys(rutas))
+
+
+def _valores(raiz, ruta: str) -> dict[str, str]:
+    """String values of a registry key; empty if the key does not exist."""
+    import winreg
+
+    valores: dict[str, str] = {}
+    try:
+        with winreg.OpenKey(raiz, ruta) as clave:
+            i = 0
+            while True:
+                try:
+                    nombre, dato, tipo = winreg.EnumValue(clave, i)
+                except OSError:
+                    break
+                if tipo in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
+                    valores[nombre] = str(dato)
+                i += 1
+    except OSError:
+        pass
+    return valores
+
+
+def _servidores_registro() -> list[str]:
+    """Candidate server names: the last one Farmatic used on this PC first, then Consoft's agent."""
+    import winreg
+
+    candidatos = [_valores(winreg.HKEY_CURRENT_USER, r).get("ServerName") for r in _rutas_ultimo_login()]
+    candidatos.append(_valores(winreg.HKEY_LOCAL_MACHINE, _CLAVE_AGENTE).get("ServerName"))
+    normalizados = (normalizar_servidor(c) for c in candidatos if c)
+    return [c for c in dict.fromkeys(normalizados) if c]
+
+
+_NOMBRES_USUARIO = ("userid", "uid", "user", "username", "usuario", "login", "loginname")
+_NOMBRES_CLAVE = ("password", "pwd", "pass", "contraseña", "clave")
+
+
+def _plano(nombre: str) -> str:
+    return nombre.strip().lower().replace(" ", "").replace("_", "")
+
+
+def _primero(datos: dict[str, str], nombres: tuple[str, ...]) -> str | None:
+    planos = {_plano(k): v for k, v in datos.items()}
+    return next((planos[n] for n in nombres if n in planos), None)
+
+
+def login_de_valores(valores: dict[str, str]) -> tuple[str, str] | None:
+    """(user, password) from Farmatic's registry values: a connection string, or separate values."""
+    for texto in valores.values():
+        partes = dict(p.split("=", 1) for p in texto.split(";") if "=" in p)
+        usuario, clave = _primero(partes, _NOMBRES_USUARIO), _primero(partes, _NOMBRES_CLAVE)
+        if usuario and clave is not None:
+            return usuario.strip(), clave
+    usuario, clave = _primero(valores, _NOMBRES_USUARIO), _primero(valores, _NOMBRES_CLAVE)
+    return (usuario.strip(), clave) if usuario and clave is not None else None
+
+
+def login_farmatic() -> tuple[str, str] | None:
+    """The SQL user and password Farmatic last logged in with on this PC, if readable."""
+    try:
+        import winreg
+    except ImportError:  # not Windows
+        return None
+    for ruta in _rutas_ultimo_login():
+        login = login_de_valores(_valores(winreg.HKEY_CURRENT_USER, ruta))
+        if login:
+            return login
+    return login_de_valores(_valores(winreg.HKEY_LOCAL_MACHINE, _CLAVE_AGENTE))
+
+
+def clave_de_farmatic(cfg: Config) -> str | None:
+    """Farmatic's own password, when the configured user is the one Farmatic uses."""
+    login = login_farmatic()
+    return login[1] if login and login[0].lower() == cfg.usuario.lower() else None
+
+
+def diagnostico_farmatic() -> list[str]:
+    """Value names (never data) of Farmatic's login keys, and whether a login was recognised."""
+    import winreg
+
+    lineas = []
+    for raiz, nombre, rutas in ((winreg.HKEY_CURRENT_USER, "HKCU", _rutas_ultimo_login()),
+                                (winreg.HKEY_LOCAL_MACHINE, "HKLM", [_CLAVE_AGENTE])):
+        for ruta in rutas:
+            valores = _valores(raiz, ruta)
+            if valores:
+                lineas.append(f"{nombre}\\{ruta}: {', '.join(sorted(valores))}")
+    login = login_farmatic()
+    lineas.append(f"Usuario reconocido: {login[0]}" if login else "No se reconoce ningún usuario.")
+    return lineas
 
 
 def normalizar_servidor(servidor: str) -> str:
@@ -190,11 +270,15 @@ def _driver() -> str:
 def conectar(cfg: Config):
     import pyodbc
 
-    clave = clave_guardada(cfg) or clave_de_botica(cfg)
+    clave = clave_guardada(cfg)
+    if clave is None:
+        clave = clave_de_farmatic(cfg)
+    if clave is None:
+        clave = clave_de_botica(cfg)
     if clave is None:
         raise RuntimeError(
-            f"No hay contraseña guardada para {cfg.usuario} en {cfg.servidor}. "
-            "Ejecute «cnr guardar-clave»."
+            f"No hay contraseña para {cfg.usuario} en {cfg.servidor}. "
+            "Escríbala en Opciones › Conexión."
         )
     cadena = (
         f"DRIVER={{{_driver()}}};SERVER={cfg.servidor};UID={cfg.usuario};PWD={clave};"

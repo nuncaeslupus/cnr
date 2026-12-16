@@ -28,9 +28,9 @@ AYUDA = (
      "a mano, y péguelo en la ficha del artículo. «Generar otro» muestra el siguiente "
      "libre."),
     ("Configuración",
-     "En Opciones → Conexión: el servidor SQL de Farmatic, un usuario de SQL Server y su "
-     "contraseña. La contraseña se guarda en el Administrador de credenciales de "
-     "Windows."),
+     "La primera vez usa el servidor, el usuario y la contraseña con los que Farmatic "
+     "se conecta en este PC. Para usar otros: Opciones → Conexión. Una contraseña "
+     "escrita ahí se guarda en el Administrador de credenciales de Windows."),
     ("Seguridad",
      "CNr solo lee: nunca escribe nada en Farmatic."),
 )
@@ -167,8 +167,28 @@ class Ventana(tk.Frame):
         return bool(str(con.get("servidor", "")).strip() and str(con.get("usuario", "")).strip())
 
     def _arrancar(self) -> None:
-        """Search at once when configured; the first time, ask with the server already found."""
+        """Search at once when configured. The first time, take Farmatic's own server and login;
+        ask only when they cannot be found."""
         if self._conexion_completa():
+            self.buscar()
+            return
+        self._ocupado(True)
+
+        def trabajo() -> None:
+            servidor, login = bd.detectar_servidor(), bd.login_farmatic()
+            self.raiz.after(0, lambda: self._primera_vez(servidor, login))
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _primera_vez(self, servidor: str | None, login: tuple[str, str] | None) -> None:
+        self._ocupado(False)
+        if servidor and login:
+            try:
+                _crear_config(self.ruta_config)
+                guardar_conexion(self.ruta_config, servidor, login[0])
+            except Exception:
+                self.conexion()
+                return
             self.buscar()
         else:
             self.conexion()
@@ -302,8 +322,8 @@ class Ayuda(tk.Toplevel):
 
 
 class Conexion(tk.Toplevel):
-    """Server, user and password. Only the server is detected; the password goes to
-    Windows Credential Manager and is never shown."""
+    """Server, user and password. Server and user can be taken from Farmatic; a password typed
+    here goes to Windows Credential Manager and is never shown."""
 
     def __init__(self, ventana: Ventana) -> None:
         super().__init__(ventana.raiz)
@@ -360,14 +380,16 @@ class Conexion(tk.Toplevel):
                 encontrados = bd.listar_servidores()
             except Exception:
                 encontrados = []
+            login = bd.login_farmatic() if rellenar else None
             try:
-                self.after(0, lambda: self._servidores(encontrados, rellenar, avisar))
+                self.after(0, lambda: self._servidores(encontrados, rellenar, avisar, login))
             except (RuntimeError, tk.TclError):  # dialog closed meanwhile
                 pass
 
         threading.Thread(target=trabajo, daemon=True).start()
 
-    def _servidores(self, encontrados: list[str], rellenar: bool, avisar: bool) -> None:
+    def _servidores(self, encontrados: list[str], rellenar: bool, avisar: bool,
+                    login: tuple[str, str] | None = None) -> None:
         if not self.winfo_exists():
             return
         self.detectar.state(["!disabled"])
@@ -375,6 +397,9 @@ class Conexion(tk.Toplevel):
         self.lista.config(values=encontrados)
         if encontrados and rellenar:
             self.servidor.set(encontrados[0])
+        if login:  # Farmatic's own user; its password is read again on each connection
+            self.usuario.set(login[0])
+            self.clave.set("")
         elif not encontrados and avisar:
             messagebox.showinfo("CNr", "No se ha encontrado ningún servidor de Farmatic. "
                                 "Escriba su nombre.", parent=self)
@@ -382,12 +407,7 @@ class Conexion(tk.Toplevel):
     def guardar(self) -> None:
         ruta = self.ventana.ruta_config
         try:
-            if not ruta.exists():
-                ejemplo = _recurso("config.ejemplo.toml")
-                if ejemplo is None:
-                    raise RuntimeError("Falta config.ejemplo.toml junto al programa.")
-                ruta.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(ejemplo, ruta)
+            _crear_config(ruta)
             guardar_conexion(ruta, bd.normalizar_servidor(self.servidor.get()), self.usuario.get())
             if self.clave.get():
                 bd.guardar_clave(cargar(ruta), self.clave.get())
@@ -396,6 +416,17 @@ class Conexion(tk.Toplevel):
             return
         self.destroy()
         self.ventana.buscar()
+
+
+def _crear_config(ruta: Path) -> None:
+    """Copy the example config the first time."""
+    if ruta.exists():
+        return
+    ejemplo = _recurso("config.ejemplo.toml")
+    if ejemplo is None:
+        raise RuntimeError("Falta config.ejemplo.toml junto al programa.")
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ejemplo, ruta)
 
 
 def abrir(ruta_config: Path) -> int:
