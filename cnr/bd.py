@@ -164,6 +164,17 @@ def detectar_servidor() -> str | None:
         return None
 
 
+def borrar_clave(cfg: Config) -> None:
+    """Forget the password saved for this server and user, if any."""
+    import keyring
+    from keyring.errors import PasswordDeleteError
+
+    try:
+        keyring.delete_password(SERVICIO_CLAVE, f"{cfg.servidor}:{cfg.usuario}")
+    except PasswordDeleteError:
+        pass
+
+
 def _driver() -> str:
     import pyodbc
 

@@ -114,3 +114,18 @@ def test_any_login_can_be_saved(tmp_path, EJEMPLO):
 def test_registry_server_names_are_normalised(crudo, limpio):
     from cnr.bd import normalizar_servidor
     assert normalizar_servidor(crudo) == limpio
+
+
+def test_reset_empties_server_and_user_only(tmp_path, EJEMPLO):
+    from cnr.fuentes import borrar_conexion, guardar_conexion
+
+    ruta = tmp_path / "config.toml"
+    ruta.write_text(EJEMPLO.read_text(encoding="utf-8"), encoding="utf-8")
+    guardar_conexion(ruta, "SRV\\FARMATIC", "lector")
+    borrar_conexion(ruta)
+    texto = ruta.read_text(encoding="utf-8")
+    assert "SRV" not in texto and "lector" not in texto
+    with pytest.raises(ValueError):
+        cargar(ruta)
+    assert texto.replace("servidor = ''", "").count("[[fuentes]]") == EJEMPLO.read_text(
+        encoding="utf-8").count("[[fuentes]]")

@@ -107,3 +107,12 @@ def guardar_conexion(ruta: Path, servidor: str, usuario: str) -> None:
         else:
             texto = texto.replace("[conexion]\n", f"[conexion]\n{clave} = '{valor}'\n", 1)
     ruta.write_text(texto, encoding="utf-8")
+
+
+def borrar_conexion(ruta: Path) -> None:
+    """Empty [conexion] servidor/usuario, so the next start asks again as on a first run."""
+    texto = ruta.read_text(encoding="utf-8")
+    for clave in ("servidor", "usuario"):
+        patron = re.compile(rf"""^({clave}\s*=\s*)("[^"]*"|'[^']*')""", re.MULTILINE)
+        texto = patron.sub(lambda m: f"{m.group(1)}''", texto, count=1)
+    ruta.write_text(texto, encoding="utf-8")

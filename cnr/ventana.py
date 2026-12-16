@@ -10,13 +10,13 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 from . import __version__, bd
-from .fuentes import cargar, guardar_conexion
+from .fuentes import borrar_conexion, cargar, guardar_conexion
 
 URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
 VACIO = ""
 FUENTE = "Segoe UI"
 # Code font: fixed-width digits that read as a plain sans (no slashed or dotted zero).
-FUENTE_CODIGO = "Bahnschrift"  # tabular digits, plain zero; ships with Windows 10+
+FUENTE_CODIGO = "Segoe UI"  # regular weight has tabular digits: the code never shifts
 
 AYUDA = (
     ("Para qué sirve",
@@ -63,10 +63,11 @@ def _mezcla(a: str, b: str, t: float) -> str:
 class Pulso(tk.Label):
     """«Conectando…» fading slowly between two greys: connecting is what takes the time."""
 
-    CLARO, OSCURO = "#d4d8d6", "#7d8581"
+    CLARO, OSCURO = "#8fc7ab", "#1f8a5b"
 
     def __init__(self, padre) -> None:
-        super().__init__(padre, text="Conectando…", font=(FUENTE, 12), bg=BLANCO, fg=self.OSCURO)
+        super().__init__(padre, text="Conectando…", font=(FUENTE + " Semibold", 13), bg=BLANCO,
+                         fg=self.OSCURO)
         self.paso, self.tarea = 0, None
 
     def start(self) -> None:
@@ -139,6 +140,7 @@ class Ventana(tk.Frame):
         menu = tk.Menu(raiz)
         opciones = tk.Menu(menu, tearoff=0)
         opciones.add_command(label="Conexión…", command=self.conexion)
+        opciones.add_command(label="Restablecer conexión…", command=self.restablecer)
         opciones.add_separator()
         opciones.add_command(label="Salir", command=raiz.destroy)
         menu.add_cascade(label="Opciones", menu=opciones)
@@ -236,6 +238,26 @@ class Ventana(tk.Frame):
     # --- menus ----------------------------------------------------------------
     def conexion(self) -> None:
         Conexion(self)
+
+    def restablecer(self) -> None:
+        """Forget server, user and saved password, as on a first run."""
+        if not messagebox.askyesno(
+                "CNr", "Se borrarán el servidor, el usuario y la contraseña guardada, "
+                "como si CNr se abriera por primera vez. ¿Continuar?", parent=self.raiz):
+            return
+        try:
+            if self.ruta_config.exists():
+                try:
+                    bd.borrar_clave(cargar(self.ruta_config))
+                except ValueError:  # already without server or user: nothing stored for it
+                    pass
+                borrar_conexion(self.ruta_config)
+        except Exception as exc:
+            messagebox.showerror("CNr", str(exc), parent=self.raiz)
+            return
+        self.libres = []
+        self.texto.set(VACIO)
+        self.conexion()
 
     def ayuda(self) -> None:
         Ayuda(self.raiz)
