@@ -1,3 +1,5 @@
+![CNr](docs/cnr-demo.gif)
+
 # CNr
 
 Busca **códigos nacionales libres** para dar de alta artículos internos en Farmatic.
