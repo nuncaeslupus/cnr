@@ -89,7 +89,7 @@ instalador y lo publica en *Releases*.
 
 CNr 0.1 (2016, Python 2.7) calculaba mal el dígito de control en la mayoría de códigos y se
 conectaba con una contraseña escrita en el propio programa. Esta versión lo sustituye
-entera.
+por completo.
 
 ## Licencia
 
