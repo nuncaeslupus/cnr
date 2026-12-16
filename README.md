@@ -1,34 +1,56 @@
-![CNr](docs/cnr-demo.gif)
-
 # CNr
 
-Busca **códigos nacionales libres** para dar de alta artículos internos en Farmatic.
-Al abrirse muestra el código libre más bajo; ⧉ lo copia y *Generar otro* da el siguiente.
+![CNr](docs/cnr-demo.gif)
 
-Es **de solo lectura**: solo lanza `SELECT`. La primera vez se conecta sola con el servidor,
-el usuario y la contraseña que Farmatic usa en ese PC (los lee del registro en cada conexión
-y no los guarda en ningún sitio). Si se prefiere otro usuario, por ejemplo uno de solo
-lectura, se escribe en *Opciones › Conexión*.
+**Códigos nacionales libres para Farmatic.** CNr busca el código nacional libre más bajo
+para dar de alta un artículo propio en Farmatic sin que choque con ningún código que ya
+exista: artículos, bases externas, sinónimos y el catálogo del Consejo.
+
+- Al abrirse ya muestra un código; ⧉ lo copia y **Generar otro** da el siguiente.
+- **Solo lee.** Únicamente lanza `SELECT`: nunca escribe nada en Farmatic.
+- **Sin configurar.** En un PC con Farmatic usa la misma conexión que Farmatic.
+
+## Descargar e instalar
+
+1. Descargue `CNr-instalador-<versión>.exe` de la última
+   [versión publicada](https://github.com/nuncaeslupus/cnr/releases/latest).
+2. Ejecútelo. Crea el acceso directo en el menú Inicio (y, si se marca, en el escritorio)
+   y el fichero de configuración `C:\ProgramData\CNr\config.toml`.
+3. Abra CNr. En un PC con Farmatic no hay que configurar nada.
+
+Requiere Windows 10 o posterior y el controlador ODBC de SQL Server, que ya está en los PC
+con Farmatic.
+
+## Conexión
+
+La primera vez CNr toma el servidor, el usuario y la contraseña que usa Farmatic en ese PC.
+La contraseña la vuelve a leer de Farmatic en cada conexión y no la guarda en ningún sitio.
+
+Si no encuentra Farmatic, o se prefiere otro usuario (por ejemplo, uno de SQL Server de
+solo lectura), se cambia en **Opciones › Conexión**:
+
+- **Servidor:** lista con el servidor de Farmatic primero y los demás servidores SQL de la
+  red; **Detectar con Farmatic** lo vuelve a buscar.
+- **Usuario y contraseña:** una contraseña escrita a mano se guarda cifrada en el
+  Administrador de credenciales de Windows, nunca en el fichero.
+
+**Opciones › Restablecer conexión…** lo deja como recién instalado.
 
 ## Qué comprueba
 
-Un código está libre si no aparece en ninguna de las `[[fuentes]]` de `config.toml`
-(por defecto `Articu`, `Impor`, `Sinonimo` (también como EAN 847000…) y `ArticuMonoDosis`).
-Solo busca dentro del rango `[busqueda]` (por defecto 1-99999, el de los códigos internos).
+Un código está libre si no aparece en ninguna de las `[[fuentes]]` de `config.toml`. Por
+defecto son `Articu`, `Impor` (bases externas), `Sinonimo` (también como EAN 847000…),
+`ArticuMonoDosis` y el catálogo del Consejo. Solo busca dentro del rango `[busqueda]`
+(por defecto 1-99999, el de los códigos internos).
 
-**Tablas nuevas.** La primera vez, CNr guarda una foto de las tablas que tienen columnas
+**Tablas nuevas.** La primera vez, CNr guarda una lista de las tablas que tienen columnas
 con aspecto de código (`tablas-revisadas.txt`, junto a `config.toml`). Si después aparece
-una tabla nueva (por ejemplo una base externa tras una actualización de Farmatic), sus
-columnas de código se tienen en cuenta solas, sin preguntar.
+una tabla nueva, por ejemplo una base externa tras una actualización de Farmatic, sus
+columnas de código se tienen en cuenta solas.
 
-## Instalación
-
-1. Ejecutar `CNr-instalador-<versión>.exe` (crea el acceso directo y
-   `C:\ProgramData\CNr\config.toml`).
-2. Abrir CNr. Si en el PC está Farmatic, no hay que configurar nada. Si no lo encuentra,
-   abre *Conexión*: servidor, usuario y contraseña. La contraseña se guarda en el
-   Administrador de credenciales de Windows, nunca en el fichero.
-3. *Opciones › Restablecer conexión…* lo deja como recién instalado.
+**Dígito de control.** El séptimo dígito del código nacional es el dígito de control del
+EAN-13 `847000` + código. CNr lo calcula así y las pruebas lo comprueban con todos los
+códigos posibles.
 
 ## Línea de órdenes
 
@@ -37,16 +59,29 @@ python -m cnr buscar          # lista de códigos libres
 python -m cnr descubrir       # tablas nuevas con códigos (sale con 1 si hay)
 python -m cnr descubrir --aceptar
 python -m cnr guardar-clave
-python -m cnr farmatic        # qué valores de login de Farmatic ve (solo nombres, nunca la contraseña)
+python -m cnr farmatic        # qué valores de conexión de Farmatic ve (solo nombres, nunca la contraseña)
 ```
 
 ## Desarrollo
 
+Requiere Python 3.11 o posterior.
+
 ```
 pip install -e ".[dev]"
 pytest
-instalador\construir.ps1      # en Windows: exe e instalador
+instalador\construir.ps1      # en Windows: exe y, si está Inno Setup, el instalador
 ```
 
-Historia: CNr 0.1 (2016, Python 2.7) calculaba mal el dígito de control en la mayoría de
-códigos y usaba `sa`; esta versión lo sustituye.
+**Publicar una versión.** Se sube `__version__` en `cnr/__init__.py`, se fusiona y se crea
+la etiqueta `v<versión>` en ese commit. GitHub Actions ejecuta las pruebas, construye el
+instalador y lo publica en *Releases*.
+
+## Historia
+
+CNr 0.1 (2016, Python 2.7) calculaba mal el dígito de control en la mayoría de códigos y se
+conectaba con una contraseña escrita en el propio programa. La versión 2 lo sustituye
+entera.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Ivan Marcos.

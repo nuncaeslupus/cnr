@@ -1,8 +1,16 @@
 ; Inno Setup script: installs CNr per machine, with a Start menu shortcut and the example config.
-#define Version "2.0.0"
+; construir.ps1 passes /DVersion from cnr.__version__.
+#ifndef Version
+  #define Version "0.0.0"
+#endif
 [Setup]
 AppName=CNr
 AppVersion={#Version}
+AppPublisher=Ivan Marcos
+AppPublisherURL=https://github.com/nuncaeslupus/cnr
+UninstallDisplayIcon={app}\CNr.exe
+WizardStyle=modern
+LicenseFile=..\LICENSE
 DefaultDirName={autopf}\CNr
 DefaultGroupName=CNr
 OutputDir=..\dist

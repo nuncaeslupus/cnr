@@ -108,9 +108,9 @@ def test_any_login_can_be_saved(tmp_path, EJEMPLO):
     assert cargar(ruta).usuario == "sa"
 
 
-@pytest.mark.parametrize("crudo, limpio", [("\\\\192.168.1.2", "192.168.1.2"),
+@pytest.mark.parametrize("crudo, limpio", [("\\\\10.0.0.5", "10.0.0.5"),
                                            (" SRV\\FARMATIC ", "SRV\\FARMATIC"),
-                                           ("192.168.1.2,1433", "192.168.1.2,1433")])
+                                           ("10.0.0.5,1433", "10.0.0.5,1433")])
 def test_registry_server_names_are_normalised(crudo, limpio):
     from cnr.bd import normalizar_servidor
     assert normalizar_servidor(crudo) == limpio

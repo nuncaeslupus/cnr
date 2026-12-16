@@ -2,8 +2,14 @@
 name = "cnr"
 dynamic = ["version"]
 description = "Códigos nacionales libres para Farmatic (solo lectura)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["pyodbc>=5", "keyring>=25"]
+
+[project.urls]
+Repository = "https://github.com/nuncaeslupus/cnr"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pyinstaller>=6"]
@@ -12,7 +18,7 @@ dev = ["pytest>=8", "pyinstaller>=6"]
 cnr = "cnr.__main__:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.dynamic]
