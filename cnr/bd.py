@@ -60,26 +60,58 @@ def guardar_clave(cfg: Config, clave: str) -> None:
     keyring.set_password(SERVICIO_CLAVE, f"{cfg.servidor}:{cfg.usuario}", clave)
 
 
-# Where Consoft's SQL Express agent records the Farmatic server. Same path in every Farmatic
-# install, so a constant; only ServerName is read (the key also holds credentials).
-_CLAVE_FARMATIC = r"SOFTWARE\WOW6432Node\Consoft\ConsoftSqlExpressAgent\Settings\DefaultLoginFarmatic"
+# Where Farmatic records its SQL server. Same paths in every Farmatic install, so constants.
+# Only the ServerName value is read: these keys also hold credentials, which CNr never touches.
+_ULTIMO_LOGIN = ("Farmatic", "Settings", "LastLogin")  # under HKCU\Software\<vendor>\...
+_CLAVE_AGENTE = r"SOFTWARE\WOW6432Node\Consoft\ConsoftSqlExpressAgent\Settings\DefaultLoginFarmatic"
+
+
+def _servidores_registro() -> list[str]:
+    """Candidate server names: the last one Farmatic used on this PC first, then Consoft's agent."""
+    import winreg
+
+    def leer(raiz, ruta: str) -> str | None:
+        try:
+            with winreg.OpenKey(raiz, ruta) as clave:
+                return str(winreg.QueryValueEx(clave, "ServerName")[0]).strip() or None
+        except OSError:
+            return None
+
+    candidatos = []
+    sufijo = "\\".join(_ULTIMO_LOGIN)
+    rutas = [f"Software\\{sufijo}"]
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software") as software:
+            i = 0
+            while True:
+                try:
+                    rutas.append(f"Software\\{winreg.EnumKey(software, i)}\\{sufijo}")
+                except OSError:
+                    break
+                i += 1
+    except OSError:
+        pass
+    for ruta in rutas:
+        candidatos.append(leer(winreg.HKEY_CURRENT_USER, ruta))
+    candidatos.append(leer(winreg.HKEY_LOCAL_MACHINE, _CLAVE_AGENTE))
+    return [c for c in dict.fromkeys(candidatos) if c]
 
 
 def detectar_servidor() -> str | None:
-    """Farmatic's SQL server name from the registry, only if it still resolves on the network."""
+    """The SQL server Farmatic uses on this PC, if its name still resolves on the network."""
     try:
         import socket
-        import winreg
 
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _CLAVE_FARMATIC) as clave:
-            servidor, _ = winreg.QueryValueEx(clave, "ServerName")
-        host = str(servidor).split("\\")[0].split(",")[0].strip()
-        if not host:
-            return None
-        socket.gethostbyname(host)
-        return str(servidor).strip()
-    except (ImportError, OSError):
-        return None
+        for servidor in _servidores_registro():
+            host = servidor.split("\\")[0].split(",")[0].strip()
+            try:
+                socket.gethostbyname(host)
+                return servidor
+            except OSError:
+                continue
+    except ImportError:
+        pass
+    return None
 
 
 def _driver() -> str:
