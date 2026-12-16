@@ -18,26 +18,29 @@ class Ventana(ttk.Frame):
         raiz.resizable(False, False)
         self.grid()
 
-        self.boton = ttk.Button(self, text="Buscar", command=self.buscar, default="active")
-        self.boton.grid(row=0, column=0, sticky="n", padx=(0, 10))
-        self.lista = tk.Listbox(self, width=14, height=12, font=("Consolas", 12))
-        self.lista.grid(row=0, column=1)
-        barra = ttk.Scrollbar(self, orient="vertical", command=self.lista.yview)
-        barra.grid(row=0, column=2, sticky="ns")
-        self.lista.config(yscrollcommand=barra.set)
-        self.lista.bind("<Double-Button-1>", self.copiar)
-        self.estado = ttk.Label(self, text="Doble clic en un código para copiarlo.", wraplength=260)
-        self.estado.grid(row=1, column=0, columnspan=3, pady=(8, 0), sticky="w")
+        self.libres: list[int] = []
+        self.codigo = ttk.Label(self, text="······", font=("Consolas", 28, "bold"), anchor="center")
+        self.codigo.grid(row=0, column=0, columnspan=2, pady=(0, 8))
+        self.boton = ttk.Button(self, text="Copiar", command=self.copiar, default="active")
+        self.boton.grid(row=1, column=0, sticky="ew", padx=(0, 5))
+        self.otro = ttk.Button(self, text="Otro", command=self.siguiente)
+        self.otro.grid(row=1, column=1, sticky="ew")
+        self.estado = ttk.Label(self, text="", wraplength=240)
+        self.estado.grid(row=2, column=0, columnspan=2, pady=(8, 0), sticky="w")
 
         menu = tk.Menu(raiz)
         opciones = tk.Menu(menu, tearoff=0)
-        opciones.add_command(label="Guardar contraseña…", command=self.pedir_clave)
+        opciones.add_command(label="Buscar de nuevo", command=self.buscar)
         opciones.add_command(label="Revisar tablas nuevas", command=self.revisar)
+        opciones.add_separator()
+        opciones.add_command(label="Contraseña (solo en PCs sin Botica Suite)…",
+                             command=self.pedir_clave)
         opciones.add_separator()
         opciones.add_command(label="Salir", command=raiz.destroy)
         menu.add_cascade(label="Opciones", menu=opciones)
         raiz.config(menu=menu)
-        raiz.bind("<Return>", lambda _e: self.buscar())
+        raiz.bind("<Return>", lambda _e: self.copiar())
+        raiz.after(100, self.buscar)
 
     def _en_segundo_plano(self, trabajo, al_terminar) -> None:
         self.boton.state(["disabled"])
@@ -70,14 +73,11 @@ class Ventana(ttk.Frame):
                 conn.close()
 
         def mostrar(res) -> None:
-            libres, sin_revisar = res
-            self.lista.delete(0, "end")
-            for cn in libres:
-                self.lista.insert("end", f" {formatear(cn)}")
-            texto = f"{len(libres)} códigos libres. Doble clic para copiar."
+            self.libres, sin_revisar = res
+            self._mostrar_primero()
             if sin_revisar:
-                texto += f"\n¡Atención! {len(sin_revisar)} tablas nuevas con códigos (Opciones)."
-            self.estado.config(text=texto)
+                self.estado.config(
+                    text=f"¡Atención! {len(sin_revisar)} tablas nuevas con códigos (Opciones).")
 
         self._en_segundo_plano(trabajo, mostrar)
 
@@ -118,13 +118,27 @@ class Ventana(ttk.Frame):
         finally:
             conn.close()
 
-    def copiar(self, _evento) -> None:
-        sel = self.lista.curselection()
-        if sel:
-            codigo = self.lista.get(sel[0]).strip()
+    def _mostrar_primero(self) -> None:
+        if not self.libres:
+            self.codigo.config(text="······")
+            self.estado.config(text="No quedan códigos libres en el rango configurado.")
+            return
+        self.codigo.config(text=formatear(self.libres[0]))
+        self.estado.config(text="Copiar copia las 6 cifras, sin el dígito de control.")
+
+    def siguiente(self) -> None:
+        if len(self.libres) > 1:
+            self.libres.pop(0)
+            self._mostrar_primero()
+        else:
+            self.buscar()
+
+    def copiar(self) -> None:
+        if self.libres:
+            codigo = f"{self.libres[0]:06d}"
             self.raiz.clipboard_clear()
-            self.raiz.clipboard_append(codigo.split(".")[0])
-            self.estado.config(text=f"Copiado {codigo.split('.')[0]} (sin dígito de control).")
+            self.raiz.clipboard_append(codigo)
+            self.estado.config(text=f"Copiado {codigo}.")
 
     def pedir_clave(self) -> None:
         try:
