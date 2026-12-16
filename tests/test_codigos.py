@@ -41,3 +41,44 @@ def test_sql_browser_reply_is_parsed():
     r = "ServerName;SRV1;InstanceName;MSSQLSERVER;IsClustered;No;Version;13.0;tcp;1433;;" \
         "ServerName;SRV2;InstanceName;FARMATIC;IsClustered;No;Version;13.0;tcp;1500;;"
     assert _instancias(r) == ["SRV1", "SRV2\\FARMATIC"]
+
+
+class _Cursor:
+    """Stands in for a pyodbc cursor: every source returns the same used codes in range."""
+
+    def __init__(self, usados):
+        self.usados, self.filas = usados, []
+
+    def execute(self, sql, desde=None, hasta=None):
+        self.filas = [(c,) for c in self.usados if desde is not None and desde <= c <= hasta]
+
+    def fetchall(self):
+        return self.filas
+
+
+class _Conn:
+    def __init__(self, usados):
+        self.usados = usados
+
+    def cursor(self):
+        return _Cursor(self.usados)
+
+
+def test_next_batch_continues_after_the_last_code_shown(monkeypatch, tmp_path):
+    from pathlib import Path
+    from cnr import bd
+    from cnr.fuentes import cargar
+
+    ejemplo = (Path(__file__).parent.parent / "config.ejemplo.toml").read_text(encoding="utf-8")
+    ruta = tmp_path / "config.toml"
+    ruta.write_text(ejemplo.replace('servidor = ""', 'servidor = "x"', 1)
+                    .replace('usuario = ""', 'usuario = "y"', 1), encoding="utf-8")
+    cfg = cargar(ruta)
+    monkeypatch.setattr(bd, "leer_columnas", lambda conn, cfg: [])
+    monkeypatch.setattr(bd, "fuentes_nuevas", lambda columnas, cfg: [])
+    conn = _Conn({2, 3, 25})
+    primera = bd.buscar(conn, cfg)
+    segunda = bd.buscar(conn, cfg, despues_de=primera[-1])
+    assert primera[0] == 1 and len(primera) == cfg.cantidad
+    assert segunda[0] > primera[-1] and 25 not in segunda
+    assert bd.buscar(conn, cfg, despues_de=cfg.hasta) == []

@@ -116,3 +116,23 @@ def borrar_conexion(ruta: Path) -> None:
         patron = re.compile(rf"""^({clave}\s*=\s*)("[^"]*"|'[^']*')""", re.MULTILINE)
         texto = patron.sub(lambda m: f"{m.group(1)}''", texto, count=1)
     ruta.write_text(texto, encoding="utf-8")
+
+
+def detectar_con_farmatic(ruta: Path) -> bool:
+    """False once the user cleared the connection on purpose: never fill it in again by itself."""
+    try:
+        return tomllib.loads(ruta.read_text(encoding="utf-8")).get("conexion", {}).get("detectar", True) is not False
+    except (OSError, tomllib.TOMLDecodeError):
+        return True
+
+
+def marcar_detectar(ruta: Path, si: bool) -> None:
+    """Set [conexion] detectar, keeping everything else."""
+    texto = ruta.read_text(encoding="utf-8")
+    valor = "true" if si else "false"
+    patron = re.compile(r"^(detectar\s*=\s*)(true|false)", re.MULTILINE)
+    if patron.search(texto):
+        texto = patron.sub(lambda m: m.group(1) + valor, texto, count=1)
+    else:
+        texto = texto.replace("[conexion]\n", f"[conexion]\ndetectar = {valor}\n", 1)
+    ruta.write_text(texto, encoding="utf-8")

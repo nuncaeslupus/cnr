@@ -143,3 +143,17 @@ def test_login_from_separate_values():
 
     assert login_de_valores({"ServerName": "SRV", "UserName": "sa", "Password": ""}) == ("sa", "")
     assert login_de_valores({"ServerName": "SRV"}) is None
+
+
+def test_clearing_stops_detection_and_saving_restores_it(tmp_path, EJEMPLO):
+    from cnr.fuentes import detectar_con_farmatic, marcar_detectar
+
+    ruta = tmp_path / "config.toml"
+    ruta.write_text(EJEMPLO.read_text(encoding="utf-8"), encoding="utf-8")
+    assert detectar_con_farmatic(ruta)
+    marcar_detectar(ruta, False)
+    assert not detectar_con_farmatic(ruta)
+    cargar(ruta)  # the flag does not break loading
+    marcar_detectar(ruta, True)
+    assert detectar_con_farmatic(ruta)
+    assert ruta.read_text(encoding="utf-8").count("detectar =") == 1

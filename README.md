@@ -23,18 +23,19 @@ con Farmatic.
 
 ## Conexión
 
-La primera vez CNr toma el servidor, el usuario y la contraseña que usa Farmatic en ese PC.
-La contraseña la vuelve a leer de Farmatic en cada conexión y no la guarda en ningún sitio.
+La primera vez CNr prueba, sin preguntar, con el servidor, el usuario y la contraseña que
+usa Farmatic en ese PC. Si conecta, lo guarda y no vuelve a preguntar; la contraseña de
+Farmatic la vuelve a leer en cada conexión y no la guarda en ningún sitio. Si no conecta,
+abre **Opciones › Conexión** vacío.
 
-Si no encuentra Farmatic, o se prefiere otro usuario (por ejemplo, uno de SQL Server de
-solo lectura), se cambia en **Opciones › Conexión**:
+En **Opciones › Conexión** nada se pone en marcha solo:
 
-- **Servidor:** lista con el servidor de Farmatic primero y los demás servidores SQL de la
-  red; **Detectar con Farmatic** lo vuelve a buscar.
-- **Usuario y contraseña:** una contraseña escrita a mano se guarda cifrada en el
-  Administrador de credenciales de Windows, nunca en el fichero.
-
-**Opciones › Restablecer conexión…** lo deja como recién instalado.
+- **Detectar con Farmatic** rellena servidor, usuario y contraseña con los de Farmatic.
+- **Guardar** prueba la conexión y solo se cierra si funciona. Una contraseña escrita a mano
+  se guarda cifrada en el Administrador de credenciales de Windows, nunca en el fichero; si
+  ya hay una, el campo muestra puntos y, si no se toca, no cambia.
+- **Borrar** olvida el servidor, el usuario y la contraseña guardada, y CNr se queda sin
+  conexión (no la vuelve a detectar sola) hasta que se configure de nuevo.
 
 ## Actualizaciones
 

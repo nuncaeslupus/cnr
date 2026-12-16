@@ -267,10 +267,12 @@ def _driver() -> str:
     return disponibles[-1]
 
 
-def conectar(cfg: Config):
+def conectar(cfg: Config, clave: str | None = None):
+    """Open a read-only connection; `clave` tries a password typed but not saved yet."""
     import pyodbc
 
-    clave = clave_guardada(cfg)
+    if clave is None:
+        clave = clave_guardada(cfg)
     if clave is None:
         clave = clave_de_farmatic(cfg)
     if clave is None:
@@ -296,7 +298,7 @@ def conectar(cfg: Config):
             ) from exc
         raise RuntimeError(
             f"No se puede conectar con el servidor {cfg.servidor}. "
-            "Compruebe que está encendido y que el nombre de config.toml es correcto."
+            "Compruebe que está encendido y que el nombre del servidor es correcto."
         ) from exc
     conn.timeout = 60
     return conn
@@ -314,8 +316,12 @@ def leer_usados(conn, cfg: Config) -> set[int]:
     return usados
 
 
-def buscar(conn, cfg: Config) -> list[int]:
-    """Free codes, also excluding codes in any code table that appeared after the snapshot."""
+def buscar(conn, cfg: Config, despues_de: int = 0) -> list[int]:
+    """Free codes, also excluding codes in any code table that appeared after the snapshot.
+    `despues_de` continues a previous batch: only codes above it are returned."""
+    cfg = replace(cfg, desde=max(cfg.desde, despues_de + 1))
+    if cfg.desde > cfg.hasta:
+        return []
     columnas = leer_columnas(conn, cfg)
     extra = fuentes_nuevas(columnas, cfg)
     cfg_total = replace(cfg, fuentes=cfg.fuentes + extra)
