@@ -2,8 +2,8 @@
 # Nada de lo que hay aquí es propio de una farmacia concreta salvo [conexion].
 
 [conexion]
-servidor = "NOMBRE-DEL-SERVIDOR"     # equipo\instancia del SQL Server de Farmatic
-usuario = "botica_ro"                # login de solo lectura; CNr se niega a usar 'sa'
+servidor = ""                        # equipo\instancia del SQL Server de Farmatic
+usuario = ""                         # usuario de SQL Server; mejor uno de solo lectura
 confiar_certificado = true           # SQL Server local con certificado autofirmado
 # La contraseña no va aquí: se guarda con «cnr guardar-clave» o desde Opciones,
 # en el Administrador de credenciales de Windows.

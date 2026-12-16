@@ -5,19 +5,31 @@ import pytest
 from cnr.bd import fuentes_nuevas, tablas_nuevas
 from cnr.fuentes import Config, Fuente, cargar, guardar_conexion
 
-EJEMPLO = Path(__file__).parent.parent / "config.ejemplo.toml"
+EJEMPLO_VACIO = Path(__file__).parent.parent / "config.ejemplo.toml"
 
 
-def test_example_config_loads():
+@pytest.fixture
+def EJEMPLO(tmp_path):
+    """The example config with a server and user filled in, as the Connection dialog leaves it."""
+    ruta = tmp_path / "ejemplo.toml"
+    ruta.write_text(EJEMPLO_VACIO.read_text(encoding="utf-8"), encoding="utf-8")
+    guardar_conexion(ruta, "SERVIDOR", "botica_ro")
+    return ruta
+
+
+def test_example_config_loads(EJEMPLO):
+    with pytest.raises(ValueError):
+        cargar(EJEMPLO_VACIO)  # empty server/user: the window must ask for them
     cfg = cargar(EJEMPLO)
     assert cfg.usuario == "botica_ro"
     assert {f.formato for f in cfg.fuentes} == {"cn6", "ean13"}
 
 
-def test_sa_login_is_refused(tmp_path):
+def test_missing_user_fails_loudly(tmp_path):
     ruta = tmp_path / "c.toml"
-    ruta.write_text(EJEMPLO.read_text(encoding="utf-8").replace('"botica_ro"', '"SA"', 1), encoding="utf-8")
-    with pytest.raises(ValueError, match="sa"):
+    texto = EJEMPLO_VACIO.read_text(encoding="utf-8").replace('servidor = ""', 'servidor = "x"', 1)
+    ruta.write_text(texto, encoding="utf-8")
+    with pytest.raises(ValueError, match="usuario"):
         cargar(ruta)
 
 
@@ -81,7 +93,7 @@ def test_new_table_code_columns_become_sources_silently(tmp_path):
     assert [f.clave for f in extra] == ["farmatic.dbo.baseextnueva.codigo"]
 
 
-def test_saving_connection_keeps_the_rest_of_the_config(tmp_path):
+def test_saving_connection_keeps_the_rest_of_the_config(tmp_path, EJEMPLO):
     ruta = tmp_path / "config.toml"
     ruta.write_text(EJEMPLO.read_text(encoding="utf-8"), encoding="utf-8")
     guardar_conexion(ruta, "SERVIDOR\\FARMATIC", "botica_ro")
@@ -89,8 +101,8 @@ def test_saving_connection_keeps_the_rest_of_the_config(tmp_path):
     assert cfg.servidor == "SERVIDOR\\FARMATIC" and len(cfg.fuentes) == 7
 
 
-def test_saving_connection_refuses_sa(tmp_path):
+def test_any_login_can_be_saved(tmp_path, EJEMPLO):
     ruta = tmp_path / "config.toml"
     ruta.write_text(EJEMPLO.read_text(encoding="utf-8"), encoding="utf-8")
-    with pytest.raises(ValueError):
-        guardar_conexion(ruta, "x", "sa")
+    guardar_conexion(ruta, "x", "sa")
+    assert cargar(ruta).usuario == "sa"

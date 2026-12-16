@@ -3,8 +3,8 @@
 Busca **códigos nacionales libres** para dar de alta artículos internos en Farmatic.
 Al abrirse muestra el código libre más bajo; ⧉ lo copia y *Generar otro* da el siguiente.
 
-Es **de solo lectura**: solo lanza `SELECT` con un login de solo lectura (`botica_ro`) y
-se niega a conectarse con `sa`.
+Es **de solo lectura**: solo lanza `SELECT`. Funciona con el usuario de SQL Server que
+tenga la farmacia (el de Farmatic suele ser `sa`); si se puede, mejor uno de solo lectura.
 
 ## Qué comprueba
 

@@ -51,7 +51,7 @@ class Fuente:
 @dataclass
 class Config:
     servidor: str
-    usuario: str = "botica_ro"
+    usuario: str = ""
     confiar_certificado: bool = True
     desde: int = 1
     hasta: int = 99_999
@@ -69,8 +69,8 @@ def cargar(ruta: Path) -> Config:
     con, bus, des = datos.get("conexion", {}), datos.get("busqueda", {}), datos.get("descubrir", {})
     if not con.get("servidor"):
         raise ValueError(f"Falta [conexion] servidor en {ruta}")
-    if con.get("usuario", "botica_ro").lower() == "sa":
-        raise ValueError("CNr no se conecta con 'sa'. Use un login de solo lectura (botica_ro).")
+    if not con.get("usuario"):
+        raise ValueError(f"Falta [conexion] usuario en {ruta}")
     fuentes = [Fuente(**f) for f in datos.get("fuentes", [])]
     if not fuentes:
         raise ValueError(f"No hay ninguna [[fuentes]] en {ruta}")
@@ -80,7 +80,7 @@ def cargar(ruta: Path) -> Config:
             raise ValueError(f"Nombre de base no válido: {base!r}")
     return Config(
         servidor=con["servidor"],
-        usuario=con.get("usuario", "botica_ro"),
+        usuario=con["usuario"],
         confiar_certificado=con.get("confiar_certificado", True),
         desde=bus.get("desde", 1),
         hasta=bus.get("hasta", 99_999),
@@ -95,8 +95,6 @@ def cargar(ruta: Path) -> Config:
 
 def guardar_conexion(ruta: Path, servidor: str, usuario: str) -> None:
     """Rewrite [conexion] servidor/usuario in config.toml, keeping everything else."""
-    if usuario.strip().lower() == "sa":
-        raise ValueError("CNr no se conecta con 'sa'. Use un login de solo lectura (botica_ro).")
     for valor in (servidor, usuario):
         if not valor.strip() or "'" in valor or "\n" in valor:
             raise ValueError(f"Valor no válido: {valor!r}")
