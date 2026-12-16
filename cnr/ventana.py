@@ -9,7 +9,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-from . import __version__, bd
+from . import __version__, actualizar, bd
 from .fuentes import borrar_conexion, cargar, guardar_conexion
 
 URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
@@ -123,17 +123,25 @@ class Ventana(tk.Frame):
                               readonlybackground=BLANCO, relief="flat", bd=0,
                               highlightthickness=0, selectbackground="#cfe6da",
                               selectforeground=TINTA)
-        self.campo.grid(row=0, column=0, sticky="e")
+        tk.Label(self, text="Código Nacional libre", font=(FUENTE, 9), fg="#8a8f8c", bg=BLANCO,
+                 bd=0, padx=0).grid(row=0, column=0, sticky="e")
+        # Update marker: empty (but laid out) until a newer release exists, so nothing moves.
+        self.aviso = tk.Label(self, text="", font=("Segoe UI Symbol", 10), fg=VERDE, bg=BLANCO,
+                              bd=0, cursor="hand2")
+        self.aviso.grid(row=0, column=1)
+        self.aviso.bind("<Button-1>", lambda _e: self.actualizar())
+        self.novedad = None
+        self.campo.grid(row=1, column=0, sticky="e")
         self.copia = tk.Button(self, text="⧉", command=self.copiar, font=("Segoe UI Symbol", 20),
                                fg=VERDE, bg=BLANCO, activeforeground=VERDE_OSCURO,
                                activebackground="#eef5f1", disabledforeground=VERDE_APAGADO,
                                relief="flat", bd=0, width=2, cursor="hand2", takefocus=0)
-        self.copia.grid(row=0, column=1, padx=(10, 0))
+        self.copia.grid(row=1, column=1, padx=(10, 0))
         self.otro = tk.Button(self, text="Generar otro", command=self.siguiente,
                               font=(FUENTE, 11), fg=BLANCO, bg=VERDE, activeforeground=BLANCO,
                               activebackground=VERDE_OSCURO, disabledforeground=BLANCO,
                               relief="flat", bd=0, cursor="hand2", pady=8)
-        self.otro.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(16, 0))
+        self.otro.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(16, 0))
         self.otro.bind("<Enter>", lambda _e: self._sobre(True))
         self.otro.bind("<Leave>", lambda _e: self._sobre(False))
         # Loading text laid over the code's place, so the window never changes size.
@@ -143,6 +151,10 @@ class Ventana(tk.Frame):
         opciones = tk.Menu(menu, tearoff=0)
         opciones.add_command(label="Conexión…", command=self.conexion)
         opciones.add_command(label="Restablecer conexión…", command=self.restablecer)
+        self.buscar_novedades = tk.BooleanVar(value=not self._marca_sin_novedades().exists())
+        if actualizar.disponible():
+            opciones.add_checkbutton(label="Buscar actualizaciones", variable=self.buscar_novedades,
+                                     command=self._cambiar_novedades)
         opciones.add_separator()
         opciones.add_command(label="Salir", command=raiz.destroy)
         menu.add_cascade(label="Opciones", menu=opciones)
@@ -154,6 +166,7 @@ class Ventana(tk.Frame):
         raiz.bind("<Return>", lambda _e: self.copiar())
 
         raiz.after(100, self._arrancar)
+        raiz.after(1500, self._comprobar_novedades)
 
     def _sobre(self, dentro: bool) -> None:
         if str(self.otro["state"]) != "disabled":
@@ -260,6 +273,75 @@ class Ventana(tk.Frame):
     # --- menus ----------------------------------------------------------------
     def conexion(self) -> None:
         Conexion(self)
+
+    # --- updates --------------------------------------------------------------
+    def _marca_sin_novedades(self) -> Path:
+        return self.ruta_config.parent / "sin-actualizaciones"
+
+    def _cambiar_novedades(self) -> None:
+        marca = self._marca_sin_novedades()
+        try:
+            if self.buscar_novedades.get():
+                marca.unlink(missing_ok=True)
+                self._comprobar_novedades()
+            else:
+                marca.parent.mkdir(parents=True, exist_ok=True)
+                marca.touch()
+                self.novedad = None
+                self.aviso.config(text="")
+        except OSError as exc:
+            messagebox.showerror("CNr", str(exc), parent=self.raiz)
+
+    def _comprobar_novedades(self) -> None:
+        """Ask GitHub in the background; any failure is silent."""
+        if not (actualizar.disponible() and self.buscar_novedades.get()):
+            return
+
+        def trabajo() -> None:
+            nueva = actualizar.buscar(__version__)
+            if nueva:
+                try:
+                    self.raiz.after(0, lambda: self._hay_novedad(nueva))
+                except (RuntimeError, tk.TclError):
+                    pass
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _hay_novedad(self, nueva) -> None:
+        self.novedad = nueva
+        self.aviso.config(text="⬆")
+
+    def actualizar(self) -> None:
+        nueva = self.novedad
+        if nueva is None or not messagebox.askyesno(
+                "CNr", f"Hay una versión nueva de CNr ({nueva.version}).\n\n"
+                "¿Descargarla e instalarla ahora? CNr se cerrará y volverá a abrirse.",
+                parent=self.raiz):
+            return
+        self.aviso.config(text="…", cursor="")
+
+        def trabajo() -> None:
+            try:
+                ruta, error = actualizar.descargar(nueva), None
+            except Exception as exc:
+                ruta, error = None, exc
+            self.raiz.after(0, lambda: self._instalar(ruta, error))
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _instalar(self, ruta, error) -> None:
+        if error is not None:
+            self.aviso.config(text="⬆", cursor="hand2")
+            messagebox.showerror("CNr", f"No se ha podido descargar la actualización.\n\n{error}",
+                                 parent=self.raiz)
+            return
+        try:
+            actualizar.instalar(ruta)
+        except OSError as exc:
+            self.aviso.config(text="⬆", cursor="hand2")
+            messagebox.showerror("CNr", str(exc), parent=self.raiz)
+            return
+        self.raiz.destroy()
 
     def restablecer(self) -> None:
         """Forget server, user and saved password, as on a first run."""

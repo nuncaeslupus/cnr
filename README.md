@@ -36,6 +36,14 @@ solo lectura), se cambia en **Opciones › Conexión**:
 
 **Opciones › Restablecer conexión…** lo deja como recién instalado.
 
+## Actualizaciones
+
+Al abrirse, CNr pregunta a GitHub si hay una versión nueva; es la única conexión a internet
+que hace, y solo envía esa consulta. Si la hay, aparece una flecha ⬆ junto al código: al
+pulsarla pide confirmación, descarga el instalador, comprueba su huella SHA-256 con la que
+se publicó junto a él, lo instala y vuelve a abrir CNr. Sin red no pasa nada. Se desactiva
+en **Opciones › Buscar actualizaciones**.
+
 ## Qué comprueba
 
 Un código está libre si no aparece en ninguna de las `[[fuentes]]` de `config.toml`. Por
