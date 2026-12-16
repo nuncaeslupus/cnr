@@ -12,8 +12,8 @@ exista: artículos, bases externas, sinónimos y el catálogo del Consejo.
 
 ## Descargar e instalar
 
-1. Descargue `CNr-instalador-<versión>.exe` de la última
-   [versión publicada](https://github.com/nuncaeslupus/cnr/releases/latest).
+1. Descargue el [instalador de la última versión](https://github.com/nuncaeslupus/cnr/releases/latest/download/CNr-instalador.exe)
+   (o elija otra en [versiones publicadas](https://github.com/nuncaeslupus/cnr/releases)).
 2. Ejecútelo. Crea el acceso directo en el menú Inicio (y, si se marca, en el escritorio)
    y el fichero de configuración `C:\ProgramData\CNr\config.toml`.
 3. Abra CNr. En un PC con Farmatic no hay que configurar nada.
