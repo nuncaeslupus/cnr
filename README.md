@@ -1,7 +1,7 @@
 # CNr
 
 Busca **códigos nacionales libres** para dar de alta artículos internos en Farmatic.
-Muestra cada código con su dígito de control y lo copia con un doble clic.
+Al abrirse muestra el código libre más bajo; ⧉ lo copia y *Generar otro* da el siguiente.
 
 Es **de solo lectura**: solo lanza `SELECT` con un login de solo lectura (`botica_ro`) y
 se niega a conectarse con `sa`.
@@ -13,20 +13,18 @@ Un código está libre si no aparece en ninguna de las `[[fuentes]]` de `config.
 Solo busca dentro del rango `[busqueda]` (por defecto 1-99999, el de los códigos internos).
 
 **Tablas nuevas.** La primera vez, CNr guarda una foto de las tablas que tienen columnas
-con aspecto de código (`tablas-revisadas.txt`, junto a `config.toml`). Desde entonces,
-cada búsqueda avisa solo si aparece una tabla nueva, por ejemplo una base externa tras una
-actualización de Farmatic. Si guarda códigos de artículo se añade a `[[fuentes]]`; si no,
-se marca como revisada (*Opciones*, o `cnr descubrir --aceptar`).
+con aspecto de código (`tablas-revisadas.txt`, junto a `config.toml`). Si después aparece
+una tabla nueva (por ejemplo una base externa tras una actualización de Farmatic), sus
+columnas de código se tienen en cuenta solas, sin preguntar.
 
 ## Instalación
 
 1. Ejecutar `CNr-instalador-<versión>.exe` (crea el acceso directo y
    `C:\ProgramData\CNr\config.toml`).
-2. Editar `config.toml`: el nombre del servidor.
-3. Si el equipo ya tiene Botica Suite configurado, CNr usa la contraseña de `botica_ro` que
-   Botica guarda cifrada para ese usuario de Windows y no hay que hacer nada más. Si no,
-   abrir CNr → *Opciones* → *Guardar contraseña…* (se guarda en el Administrador de
-   credenciales de Windows, nunca en el fichero).
+2. Abrir CNr → *Opciones* → *Conexión…*: servidor, usuario (`botica_ro`) y contraseña.
+   Si el equipo ya tiene Botica Suite configurado, la contraseña no hace falta: CNr usa la
+   que Botica guarda cifrada. La contraseña se guarda en el Administrador de credenciales
+   de Windows, nunca en el fichero.
 
 ## Línea de órdenes
 

@@ -1,165 +1,209 @@
-"""Small Tk window: search, list of free codes, copy one with a double click."""
+"""Small Tk window: shows the lowest free code, copies it, generates another."""
 
+import shutil
+import sys
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 
 from . import __version__, bd
-from .codigos import formatear
-from .fuentes import cargar
+from .fuentes import cargar, guardar_conexion
+
+URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
+VACIO = "······"
+FUENTE = "Segoe UI"
+
+AYUDA = (
+    "CNr busca el código nacional libre más bajo para dar de alta un artículo "
+    "propio en Farmatic, sin que choque con ningún código que ya exista.\n\n"
+    "Uso: al abrirse ya muestra un código. Pulse ⧉ para copiarlo (o selecciónelo) "
+    "y péguelo en la ficha del artículo. «Generar otro» muestra el siguiente libre.\n\n"
+    "Configuración: Opciones → Conexión: el servidor SQL de Farmatic, un usuario de "
+    "solo lectura (botica_ro) y su contraseña.\n\n"
+    "CNr solo lee: nunca escribe nada en Farmatic."
+)
+
+
+def _recurso(*partes: str) -> Path | None:
+    """A bundled file: inside the PyInstaller bundle, else in the source checkout."""
+    bases = [Path(getattr(sys, "_MEIPASS", "")), Path(__file__).resolve().parent.parent]
+    for base in bases:
+        ruta = base.joinpath(*partes)
+        if ruta.is_file():
+            return ruta
+    return None
 
 
 class Ventana(ttk.Frame):
     def __init__(self, raiz: tk.Tk, ruta_config: Path) -> None:
-        super().__init__(raiz, padding=10)
+        super().__init__(raiz, padding=(28, 22, 28, 24))
         self.raiz, self.ruta_config = raiz, ruta_config
-        raiz.title(f"CNr {__version__}: códigos libres")
+        raiz.title("CNr")
         raiz.resizable(False, False)
+        icono = _recurso("cnr.ico") or _recurso("instalador", "cnr.ico")
+        if icono:
+            raiz.iconbitmap(default=str(icono))
         self.grid()
 
         self.libres: list[int] = []
-        self.codigo = ttk.Label(self, text="······", font=("Consolas", 28, "bold"), anchor="center")
-        self.codigo.grid(row=0, column=0, columnspan=2, pady=(0, 8))
-        self.boton = ttk.Button(self, text="Copiar", command=self.copiar, default="active")
-        self.boton.grid(row=1, column=0, sticky="ew", padx=(0, 5))
-        self.otro = ttk.Button(self, text="Otro", command=self.siguiente)
-        self.otro.grid(row=1, column=1, sticky="ew")
-        self.estado = ttk.Label(self, text="", wraplength=240)
-        self.estado.grid(row=2, column=0, columnspan=2, pady=(8, 0), sticky="w")
+        self.texto = tk.StringVar(value=VACIO)
+        # A read-only Entry: the code can also be selected and copied by hand.
+        self.campo = ttk.Entry(self, textvariable=self.texto, state="readonly", width=7,
+                               justify="right", font=(FUENTE, 26))
+        self.campo.grid(row=0, column=0, sticky="ew")
+        ttk.Style().configure("Copia.TButton", font=("Segoe UI Symbol", 16))
+        self.copia = ttk.Button(self, text="⧉", width=3, command=self.copiar, style="Copia.TButton")
+        self.copia.grid(row=0, column=1, sticky="ns", padx=(8, 0))
+        self.otro = ttk.Button(self, text="Generar otro", command=self.siguiente)
+        self.otro.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 0), ipady=4)
 
         menu = tk.Menu(raiz)
         opciones = tk.Menu(menu, tearoff=0)
-        opciones.add_command(label="Buscar de nuevo", command=self.buscar)
-        opciones.add_command(label="Revisar tablas nuevas", command=self.revisar)
-        opciones.add_separator()
-        opciones.add_command(label="Contraseña (solo en PCs sin Botica Suite)…",
-                             command=self.pedir_clave)
+        opciones.add_command(label="Conexión…", command=self.conexion)
         opciones.add_separator()
         opciones.add_command(label="Salir", command=raiz.destroy)
         menu.add_cascade(label="Opciones", menu=opciones)
+        ayuda = tk.Menu(menu, tearoff=0)
+        ayuda.add_command(label="Cómo se usa", command=self.ayuda)
+        ayuda.add_command(label="Acerca de CNr", command=self.acerca_de)
+        menu.add_cascade(label="Ayuda", menu=ayuda)
         raiz.config(menu=menu)
         raiz.bind("<Return>", lambda _e: self.copiar())
-        raiz.after(100, self.buscar)
 
-    def _en_segundo_plano(self, trabajo, al_terminar) -> None:
-        self.boton.state(["disabled"])
-        self.estado.config(text="Consultando…")
+        raiz.after(100, self.buscar if ruta_config.exists() else self.conexion)
 
-        def ejecutar() -> None:
-            try:
-                resultado, error = trabajo(), None
-            except Exception as exc:
-                resultado, error = None, exc
-            self.raiz.after(0, lambda: self._fin(resultado, error, al_terminar))
-
-        threading.Thread(target=ejecutar, daemon=True).start()
-
-    def _fin(self, resultado, error, al_terminar) -> None:
-        self.boton.state(["!disabled"])
-        if error is not None:
-            self.estado.config(text="Error.")
-            messagebox.showerror("CNr", str(error))
-        else:
-            al_terminar(resultado)
+    # --- search ---------------------------------------------------------------
+    def _ocupado(self, si: bool) -> None:
+        for boton in (self.copia, self.otro):
+            boton.state(["disabled"] if si else ["!disabled"])
+        self.raiz.config(cursor="watch" if si else "")
 
     def buscar(self) -> None:
-        def trabajo():
-            cfg = cargar(self.ruta_config)
-            conn = bd.conectar(cfg)
+        self._ocupado(True)
+
+        def trabajo() -> None:
             try:
-                return bd.buscar(conn, cfg), bd.descubrir(conn, cfg)
-            finally:
-                conn.close()
+                cfg = cargar(self.ruta_config)
+                conn = bd.conectar(cfg)
+                try:
+                    resultado, error = bd.buscar(conn, cfg), None
+                finally:
+                    conn.close()
+            except Exception as exc:
+                resultado, error = None, exc
+            self.raiz.after(0, lambda: self._fin(resultado, error))
 
-        def mostrar(res) -> None:
-            self.libres, sin_revisar = res
-            self._mostrar_primero()
-            if sin_revisar:
-                self.estado.config(
-                    text=f"¡Atención! {len(sin_revisar)} tablas nuevas con códigos (Opciones).")
+        threading.Thread(target=trabajo, daemon=True).start()
 
-        self._en_segundo_plano(trabajo, mostrar)
-
-    def revisar(self) -> None:
-        def trabajo():
-            cfg = cargar(self.ruta_config)
-            conn = bd.conectar(cfg)
-            try:
-                return bd.descubrir(conn, cfg)
-            finally:
-                conn.close()
-
-        def mostrar(tablas: list[str]) -> None:
-            self.estado.config(text="Revisión terminada.")
-            if not tablas:
-                messagebox.showinfo("CNr", "No hay tablas nuevas con códigos.")
-                return
-            aceptar = messagebox.askyesno(
-                "CNr",
-                "Estas tablas han aparecido después de la última revisión y parecen guardar "
-                "códigos. Si alguna guarda códigos de artículo, añádala a [[fuentes]] en "
-                "config.toml.\n\n"
-                + "\n".join(tablas[:40])
-                + ("\n…" if len(tablas) > 40 else "")
-                + "\n\n¿Marcarlas como revisadas?",
-            )
-            if aceptar:
-                self._en_segundo_plano(self._aceptar, lambda _r: self.estado.config(
-                    text="Tablas marcadas como revisadas."))
-
-        self._en_segundo_plano(trabajo, mostrar)
-
-    def _aceptar(self) -> None:
-        cfg = cargar(self.ruta_config)
-        conn = bd.conectar(cfg)
-        try:
-            bd.aceptar_nuevas(conn, cfg)
-        finally:
-            conn.close()
-
-    def _mostrar_primero(self) -> None:
-        if not self.libres:
-            self.codigo.config(text="······")
-            self.estado.config(text="No quedan códigos libres en el rango configurado.")
+    def _fin(self, libres, error) -> None:
+        self._ocupado(False)
+        if error is not None:
+            self.texto.set(VACIO)
+            messagebox.showerror("CNr", str(error), parent=self.raiz)
             return
-        self.codigo.config(text=formatear(self.libres[0]))
-        self.estado.config(text="Copiar copia las 6 cifras, sin el dígito de control.")
+        self.libres = libres
+        if not libres:
+            self.texto.set(VACIO)
+            messagebox.showinfo("CNr", "No quedan códigos libres en el rango configurado.",
+                                parent=self.raiz)
+            return
+        self.texto.set(f"{libres[0]:06d}")
 
     def siguiente(self) -> None:
         if len(self.libres) > 1:
             self.libres.pop(0)
-            self._mostrar_primero()
+            self.texto.set(f"{self.libres[0]:06d}")
         else:
             self.buscar()
 
     def copiar(self) -> None:
         if self.libres:
-            codigo = f"{self.libres[0]:06d}"
             self.raiz.clipboard_clear()
-            self.raiz.clipboard_append(codigo)
-            self.estado.config(text=f"Copiado {codigo}.")
+            self.raiz.clipboard_append(f"{self.libres[0]:06d}")
+            self.campo.select_range(0, "end")
 
-    def pedir_clave(self) -> None:
+    # --- menus ----------------------------------------------------------------
+    def conexion(self) -> None:
+        Conexion(self)
+
+    def ayuda(self) -> None:
+        messagebox.showinfo("Cómo se usa CNr", AYUDA, parent=self.raiz)
+
+    def acerca_de(self) -> None:
+        if messagebox.askyesno(
+            "Acerca de CNr",
+            f"CNr {__version__}\nCódigos nacionales libres para Farmatic.\n\n"
+            f"{URL_PROYECTO}\n\n¿Abrir la página del proyecto?",
+            parent=self.raiz,
+        ):
+            webbrowser.open(URL_PROYECTO)
+
+
+class Conexion(tk.Toplevel):
+    """Server, user and password. The password goes to Windows Credential Manager."""
+
+    def __init__(self, ventana: Ventana) -> None:
+        super().__init__(ventana.raiz)
+        self.ventana = ventana
+        self.title("Conexión")
+        self.resizable(False, False)
+        self.transient(ventana.raiz)
+
+        servidor, usuario = "", "botica_ro"
+        if ventana.ruta_config.exists():
+            try:
+                cfg = cargar(ventana.ruta_config)
+                servidor, usuario = cfg.servidor, cfg.usuario
+            except Exception:
+                pass
+        if not servidor or servidor == "NOMBRE-DEL-SERVIDOR":
+            servidor = (bd.detectar_servidor() if hasattr(bd, "detectar_servidor") else None) or ""
+
+        marco = ttk.Frame(self, padding=(24, 20, 24, 20))
+        marco.grid()
+        self.servidor = tk.StringVar(value=servidor)
+        self.usuario = tk.StringVar(value=usuario)
+        self.clave = tk.StringVar()
+        filas = (("Servidor", self.servidor, ""), ("Usuario", self.usuario, ""),
+                 ("Contraseña", self.clave, "•"))
+        for fila, (etiqueta, variable, oculto) in enumerate(filas):
+            ttk.Label(marco, text=etiqueta).grid(row=fila, column=0, sticky="w", pady=4)
+            entrada = ttk.Entry(marco, textvariable=variable, show=oculto, width=28)
+            entrada.grid(row=fila, column=1, sticky="ew", padx=(12, 0), pady=4)
+            if fila == 0:
+                entrada.focus_set()
+        botones = ttk.Frame(marco)
+        botones.grid(row=4, column=0, columnspan=2, sticky="e", pady=(16, 0))
+        ttk.Button(botones, text="Cancelar", command=self.destroy).grid(row=0, column=0)
+        ttk.Button(botones, text="Guardar", command=self.guardar, default="active").grid(
+            row=0, column=1, padx=(8, 0))
+        self.bind("<Return>", lambda _e: self.guardar())
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.grab_set()
+
+    def guardar(self) -> None:
+        ruta = self.ventana.ruta_config
         try:
-            cfg = cargar(self.ruta_config)
+            if not ruta.exists():
+                ejemplo = _recurso("config.ejemplo.toml")
+                if ejemplo is None:
+                    raise RuntimeError("Falta config.ejemplo.toml junto al programa.")
+                ruta.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ejemplo, ruta)
+            guardar_conexion(ruta, self.servidor.get(), self.usuario.get())
+            if self.clave.get():
+                bd.guardar_clave(cargar(ruta), self.clave.get())
         except Exception as exc:
-            messagebox.showerror("CNr", str(exc))
+            messagebox.showerror("CNr", str(exc), parent=self)
             return
-        clave = simpledialog.askstring(
-            "CNr", f"Contraseña de {cfg.usuario} en {cfg.servidor}:", show="*", parent=self.raiz
-        )
-        if clave:
-            bd.guardar_clave(cfg, clave)
-            self.estado.config(text="Contraseña guardada.")
+        self.destroy()
+        self.ventana.buscar()
 
 
 def abrir(ruta_config: Path) -> int:
     raiz = tk.Tk()
-    if not ruta_config.exists():
-        raiz.withdraw()
-        messagebox.showerror("CNr", f"No existe la configuración:\n{ruta_config}")
-        return 2
     Ventana(raiz, ruta_config)
     raiz.mainloop()
     return 0
