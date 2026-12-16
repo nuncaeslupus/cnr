@@ -60,6 +60,28 @@ def guardar_clave(cfg: Config, clave: str) -> None:
     keyring.set_password(SERVICIO_CLAVE, f"{cfg.servidor}:{cfg.usuario}", clave)
 
 
+# Where Consoft's SQL Express agent records the Farmatic server. Same path in every Farmatic
+# install, so a constant; only ServerName is read (the key also holds credentials).
+_CLAVE_FARMATIC = r"SOFTWARE\WOW6432Node\Consoft\ConsoftSqlExpressAgent\Settings\DefaultLoginFarmatic"
+
+
+def detectar_servidor() -> str | None:
+    """Farmatic's SQL server name from the registry, only if it still resolves on the network."""
+    try:
+        import socket
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _CLAVE_FARMATIC) as clave:
+            servidor, _ = winreg.QueryValueEx(clave, "ServerName")
+        host = str(servidor).split("\\")[0].split(",")[0].strip()
+        if not host:
+            return None
+        socket.gethostbyname(host)
+        return str(servidor).strip()
+    except (ImportError, OSError):
+        return None
+
+
 def _driver() -> str:
     import pyodbc
 
