@@ -41,8 +41,18 @@ base = "Farmatic"
 tabla = "ArticuMonoDosis"
 columna = "IdElemAux"
 
-# PENDIENTE: catálogo del Consejo y tablas de bases externas (nombres por confirmar
-# con «cnr descubrir» en el servidor).
+# Registro GS1 de códigos (Farmatic).
+[[fuentes]]
+base = "Farmatic"
+tabla = "GS1Registro"
+columna = "CN"
+
+# Catálogo del Consejo (BOT Plus): un CN que esté aquí es un producto real aunque la
+# farmacia aún no lo tenga. Las bases externas ya están en Farmatic.Impor.
+[[fuentes]]
+base = "Consejo"
+tabla = "ESPEPARA"
+columna = "CODIGO"
 
 [descubrir]
 # Bases donde buscar columnas con aspecto de código que nadie ha revisado.

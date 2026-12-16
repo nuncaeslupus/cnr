@@ -32,6 +32,8 @@ def test_sql_is_select_only_and_parameterised():
         sql = Fuente("Consejo", "Tabla", "Col", formato).sql()
         assert sql.startswith("SELECT DISTINCT ") and sql.count("?") == 2
         assert "[Consejo].[dbo].[Tabla]" in sql
+        assert "TRY_CONVERT" not in sql  # Farmatic runs at compatibility level 100
+        assert "NOT LIKE '%[^0-9]%'" in sql
         for palabra in ("INSERT", "UPDATE", "DELETE", "EXEC", "DROP"):
             assert palabra not in sql.upper()
 

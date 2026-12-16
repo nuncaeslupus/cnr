@@ -33,15 +33,18 @@ class Fuente:
         """SELECT returning the distinct CNs (int) of this column inside [?, ?]."""
         t = f"[{self.base}].[{self.esquema}].[{self.tabla}]"
         c = f"LTRIM(RTRIM(CAST([{self.columna}] AS varchar(40))))"
+        # No TRY_CONVERT: Farmatic databases run at compatibility level 100 (SQL 2008),
+        # where it does not exist. CASE guarantees the CAST only sees digits.
         if self.formato == "cn6":
-            expr, filtro = f"TRY_CONVERT(int, {c})", f"LEN({c}) BETWEEN 1 AND 6"
+            digitos, filtro = c, f"LEN({c}) BETWEEN 1 AND 6"
         elif self.formato == "cn7":
-            expr, filtro = f"TRY_CONVERT(int, LEFT({c}, 6))", f"LEN({c}) = 7"
+            digitos, filtro = f"LEFT({c}, 6)", f"LEN({c}) = 7"
         else:
-            expr, filtro = f"TRY_CONVERT(int, SUBSTRING({c}, 7, 6))", f"{c} LIKE '847000_______'"
+            digitos, filtro = f"SUBSTRING({c}, 7, 6)", f"{c} LIKE '847000_______'"
+        expr = f"CASE WHEN {filtro} AND {c} NOT LIKE '%[^0-9]%' THEN CAST({digitos} AS int) END"
         return (
             f"SELECT DISTINCT {expr} AS cn FROM {t} WITH (NOLOCK) "
-            f"WHERE {filtro} AND {expr} BETWEEN ? AND ?"
+            f"WHERE {expr} BETWEEN ? AND ?"
         )
 
 
