@@ -33,3 +33,11 @@ def test_free_codes_respect_upper_bound():
 def test_invalid_range_fails_loudly(desde, hasta):
     with pytest.raises(ValueError):
         codigos_libres(set(), desde, hasta, 1)
+
+
+def test_sql_browser_reply_is_parsed():
+    from cnr.bd import _instancias
+
+    r = "ServerName;SRV1;InstanceName;MSSQLSERVER;IsClustered;No;Version;13.0;tcp;1433;;" \
+        "ServerName;SRV2;InstanceName;FARMATIC;IsClustered;No;Version;13.0;tcp;1500;;"
+    assert _instancias(r) == ["SRV1", "SRV2\\FARMATIC"]

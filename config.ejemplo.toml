@@ -2,8 +2,8 @@
 # Nada de lo que hay aquí es propio de una farmacia concreta salvo [conexion].
 
 [conexion]
-servidor = "NOMBRE-DEL-SERVIDOR"     # equipo\instancia del SQL Server de Farmatic
-usuario = "botica_ro"                # login de solo lectura; CNr se niega a usar 'sa'
+servidor = ""                        # equipo\instancia del SQL Server de Farmatic
+usuario = ""                         # usuario de SQL Server; mejor uno de solo lectura
 confiar_certificado = true           # SQL Server local con certificado autofirmado
 # La contraseña no va aquí: se guarda con «cnr guardar-clave» o desde Opciones,
 # en el Administrador de credenciales de Windows.
@@ -41,12 +41,24 @@ base = "Farmatic"
 tabla = "ArticuMonoDosis"
 columna = "IdElemAux"
 
-# PENDIENTE: catálogo del Consejo y tablas de bases externas (nombres por confirmar
-# con «cnr descubrir» en el servidor).
+# Registro GS1 de códigos (Farmatic).
+[[fuentes]]
+base = "Farmatic"
+tabla = "GS1Registro"
+columna = "CN"
+
+# Catálogo del Consejo (BOT Plus): un CN que esté aquí es un producto real aunque la
+# farmacia aún no lo tenga. Las bases externas ya están en Farmatic.Impor.
+[[fuentes]]
+base = "Consejo"
+tabla = "ESPEPARA"
+columna = "CODIGO"
 
 [descubrir]
 # Bases donde buscar columnas con aspecto de código que nadie ha revisado.
 bases = ["Farmatic", "Consejo"]
 columnas = ["*codigo*", "*idarticu*", "*sinonimo*", "*nacional*", "cn", "*_cn", "cn_*", "*ean*"]
-# Columnas revisadas que NO guardan códigos de artículo (base.esquema.tabla.columna).
+# Fichero con la foto de tablas ya revisadas (relativo a este config).
+revisadas = "tablas-revisadas.txt"
+# Columnas o tablas que nunca hay que avisar (base.esquema.tabla[.columna]).
 ignorar = []
