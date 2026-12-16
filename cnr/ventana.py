@@ -15,6 +15,8 @@ from .fuentes import cargar, guardar_conexion
 URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
 VACIO = ""
 FUENTE = "Segoe UI"
+# Code font: fixed-width digits that read as a plain sans (no slashed or dotted zero).
+FUENTE_CODIGO = "Bahnschrift"  # tabular digits, plain zero; ships with Windows 10+
 
 AYUDA = (
     ("Para qué sirve",
@@ -51,27 +53,51 @@ VERDE_APAGADO = "#a9cfbd"
 TINTA = "#0f3d2a"
 
 
-class Barra(tk.Canvas):
-    """Thin indeterminate bar drawn by hand: ttk's native bar cannot be thinned or recoloured."""
+def _mezcla(a: str, b: str, t: float) -> str:
+    """Colour between a and b (#rrggbb) at fraction t."""
+    ca = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    cb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(ca, cb))
 
-    def __init__(self, padre, ancho: int) -> None:
-        super().__init__(padre, width=ancho, height=4, bg="#e4efe9", highlightthickness=0, bd=0)
-        self.ancho, self.pos, self.tarea = ancho, 0, None
-        self.tramo = self.create_rectangle(0, 0, ancho // 3, 4, fill=VERDE, width=0)
+
+class Pulso(tk.Label):
+    """«Conectando…» fading slowly between two greys: connecting is what takes the time."""
+
+    CLARO, OSCURO = "#d4d8d6", "#7d8581"
+
+    def __init__(self, padre) -> None:
+        super().__init__(padre, text="Conectando…", font=(FUENTE, 12), bg=BLANCO, fg=self.OSCURO)
+        self.paso, self.tarea = 0, None
 
     def start(self) -> None:
-        def paso() -> None:
-            self.pos = (self.pos + 6) % (self.ancho + self.ancho // 3)
-            x = self.pos - self.ancho // 3
-            self.coords(self.tramo, x, 0, x + self.ancho // 3, 4)
-            self.tarea = self.after(16, paso)
+        import math
+
+        def latido() -> None:
+            self.paso += 1
+            t = (1 - math.cos(self.paso * math.pi / 30)) / 2  # 60 frames ≈ 2 s per cycle
+            self.config(fg=_mezcla(self.OSCURO, self.CLARO, t))
+            self.tarea = self.after(33, latido)
         if self.tarea is None:
-            paso()
+            self.paso = 0
+            latido()
 
     def stop(self) -> None:
         if self.tarea is not None:
             self.after_cancel(self.tarea)
             self.tarea = None
+
+
+def centrar(hija: tk.Toplevel, madre: tk.Misc) -> None:
+    """Place a dialog over the middle of its parent window, kept on screen."""
+    hija.withdraw()
+    hija.update_idletasks()
+    w, h = hija.winfo_reqwidth(), hija.winfo_reqheight()
+    x = madre.winfo_rootx() + (madre.winfo_width() - w) // 2
+    y = madre.winfo_rooty() + (madre.winfo_height() - h) // 3
+    x = max(0, min(x, hija.winfo_screenwidth() - w))
+    y = max(0, min(y, hija.winfo_screenheight() - h - 40))
+    hija.geometry(f"+{x}+{y}")
+    hija.deiconify()
 
 
 class Ventana(tk.Frame):
@@ -90,7 +116,7 @@ class Ventana(tk.Frame):
         self.texto = tk.StringVar(value=VACIO)
         # A borderless read-only Entry: the code can also be selected and copied by hand.
         self.campo = tk.Entry(self, textvariable=self.texto, state="readonly", width=7,
-                              justify="right", font=(FUENTE + " Semibold", 30), fg=TINTA,
+                              justify="right", font=(FUENTE_CODIGO, 30), fg=TINTA,
                               readonlybackground=BLANCO, relief="flat", bd=0,
                               highlightthickness=0, selectbackground="#cfe6da",
                               selectforeground=TINTA)
@@ -107,9 +133,8 @@ class Ventana(tk.Frame):
         self.otro.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(16, 0))
         self.otro.bind("<Enter>", lambda _e: self._sobre(True))
         self.otro.bind("<Leave>", lambda _e: self._sobre(False))
-        self.update_idletasks()
-        # Loading bar: laid over the code's place, so the window never changes size.
-        self.carga = Barra(self, self.campo.winfo_reqwidth() - 8)
+        # Loading text laid over the code's place, so the window never changes size.
+        self.carga = Pulso(self)
 
         menu = tk.Menu(raiz)
         opciones = tk.Menu(menu, tearoff=0)
@@ -130,26 +155,21 @@ class Ventana(tk.Frame):
         if str(self.otro["state"]) != "disabled":
             self.otro.config(bg=VERDE_OSCURO if dentro else VERDE)
 
+    def _conexion_completa(self) -> bool:
+        if not self.ruta_config.exists():
+            return False
+        try:
+            con = tomllib.loads(self.ruta_config.read_text(encoding="utf-8")).get("conexion", {})
+        except Exception:
+            return False
+        return bool(str(con.get("servidor", "")).strip() and str(con.get("usuario", "")).strip())
+
     def _arrancar(self) -> None:
-        """Search at once; fill a missing server silently; ask only for what is missing."""
-        if self.ruta_config.exists():
-            try:
-                con = tomllib.loads(self.ruta_config.read_text(encoding="utf-8")).get("conexion", {})
-            except Exception:
-                con = {}
-            servidor, usuario = str(con.get("servidor", "")), str(con.get("usuario", ""))
-            if not servidor and usuario and hasattr(bd, "detectar_servidor"):
-                detectado = bd.detectar_servidor()
-                if detectado:
-                    try:
-                        guardar_conexion(self.ruta_config, detectado, usuario)
-                        servidor = detectado
-                    except Exception:
-                        pass
-            if servidor and usuario:
-                self.buscar()
-                return
-        self.conexion()
+        """Search at once when configured; the first time, ask with the server already found."""
+        if self._conexion_completa():
+            self.buscar()
+        else:
+            self.conexion()
 
     # --- search ---------------------------------------------------------------
     def _ocupado(self, si: bool) -> None:
@@ -158,7 +178,7 @@ class Ventana(tk.Frame):
         self.otro.config(state=estado, bg=VERDE_APAGADO if si else VERDE)
         if si:
             self.texto.set(VACIO)
-            self.carga.place(in_=self.campo, relx=1.0, rely=0.5, x=-4, anchor="e")
+            self.carga.place(in_=self.campo, relx=1.0, rely=0.5, anchor="e")
             self.carga.start()
         else:
             self.carga.stop()
@@ -197,7 +217,9 @@ class Ventana(tk.Frame):
         self.texto.set(f"{libres[0]:06d}")
 
     def siguiente(self) -> None:
-        if len(self.libres) > 1:
+        if not self._conexion_completa():
+            self.conexion()
+        elif len(self.libres) > 1:
             self.libres.pop(0)
             self.texto.set(f"{self.libres[0]:06d}")
         else:
@@ -253,11 +275,13 @@ class Ayuda(tk.Toplevel):
         cerrar.focus_set()
         self.bind("<Return>", lambda _e: self.destroy())
         self.bind("<Escape>", lambda _e: self.destroy())
+        centrar(self, raiz)
         self.grab_set()
 
 
 class Conexion(tk.Toplevel):
-    """Server, user and password. The password goes to Windows Credential Manager."""
+    """Server, user and password. Only the server is detected; the password goes to
+    Windows Credential Manager and is never shown."""
 
     def __init__(self, ventana: Ventana) -> None:
         super().__init__(ventana.raiz)
@@ -273,22 +297,23 @@ class Conexion(tk.Toplevel):
                 servidor, usuario = str(con.get("servidor", "")), str(con.get("usuario", ""))
             except Exception:
                 pass
-        if not servidor:
-            servidor = (bd.detectar_servidor() if hasattr(bd, "detectar_servidor") else None) or ""
 
         marco = ttk.Frame(self, padding=(24, 20, 24, 20))
         marco.grid()
         self.servidor = tk.StringVar(value=servidor)
         self.usuario = tk.StringVar(value=usuario)
         self.clave = tk.StringVar()
-        filas = (("Servidor", self.servidor, ""), ("Usuario", self.usuario, ""),
-                 ("Contraseña", self.clave, "•"))
-        for fila, (etiqueta, variable, oculto) in enumerate(filas):
+
+        ttk.Label(marco, text="Servidor").grid(row=0, column=0, sticky="w", pady=4)
+        self.lista = ttk.Combobox(marco, textvariable=self.servidor, width=26)
+        self.lista.grid(row=0, column=1, sticky="ew", padx=(12, 0), pady=4)
+        self.detectar = ttk.Button(marco, text="Detectar con Farmatic", command=self.buscar_servidores)
+        self.detectar.grid(row=1, column=1, sticky="e", pady=(0, 6))
+        for fila, (etiqueta, variable, oculto) in enumerate(
+                (("Usuario", self.usuario, ""), ("Contraseña", self.clave, "•")), start=2):
             ttk.Label(marco, text=etiqueta).grid(row=fila, column=0, sticky="w", pady=4)
             entrada = ttk.Entry(marco, textvariable=variable, show=oculto, width=28)
             entrada.grid(row=fila, column=1, sticky="ew", padx=(12, 0), pady=4)
-            if fila == 0:
-                entrada.focus_set()
         botones = ttk.Frame(marco)
         botones.grid(row=4, column=0, columnspan=2, sticky="e", pady=(16, 0))
         ttk.Button(botones, text="Cancelar", command=self.destroy).grid(row=0, column=0)
@@ -296,7 +321,41 @@ class Conexion(tk.Toplevel):
             row=0, column=1, padx=(8, 0))
         self.bind("<Return>", lambda _e: self.guardar())
         self.bind("<Escape>", lambda _e: self.destroy())
+        centrar(self, ventana.raiz)
+        self.lista.focus_set()
         self.grab_set()
+        self.buscar_servidores(rellenar=not servidor, avisar=False)
+
+    def buscar_servidores(self, rellenar: bool = True, avisar: bool = True) -> None:
+        """Fill the server list in the background: Farmatic's own server first."""
+        if not hasattr(bd, "listar_servidores"):
+            return
+        self.detectar.state(["disabled"])
+        self.detectar.config(text="Buscando…")
+
+        def trabajo() -> None:
+            try:
+                encontrados = bd.listar_servidores()
+            except Exception:
+                encontrados = []
+            try:
+                self.after(0, lambda: self._servidores(encontrados, rellenar, avisar))
+            except (RuntimeError, tk.TclError):  # dialog closed meanwhile
+                pass
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _servidores(self, encontrados: list[str], rellenar: bool, avisar: bool) -> None:
+        if not self.winfo_exists():
+            return
+        self.detectar.state(["!disabled"])
+        self.detectar.config(text="Detectar con Farmatic")
+        self.lista.config(values=encontrados)
+        if encontrados and rellenar:
+            self.servidor.set(encontrados[0])
+        elif not encontrados and avisar:
+            messagebox.showinfo("CNr", "No se ha encontrado ningún servidor de Farmatic. "
+                                "Escriba su nombre.", parent=self)
 
     def guardar(self) -> None:
         ruta = self.ventana.ruta_config
@@ -307,7 +366,7 @@ class Conexion(tk.Toplevel):
                     raise RuntimeError("Falta config.ejemplo.toml junto al programa.")
                 ruta.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ejemplo, ruta)
-            guardar_conexion(ruta, self.servidor.get(), self.usuario.get())
+            guardar_conexion(ruta, bd.normalizar_servidor(self.servidor.get()), self.usuario.get())
             if self.clave.get():
                 bd.guardar_clave(cargar(ruta), self.clave.get())
         except Exception as exc:

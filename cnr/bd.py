@@ -73,7 +73,7 @@ def _servidores_registro() -> list[str]:
     def leer(raiz, ruta: str) -> str | None:
         try:
             with winreg.OpenKey(raiz, ruta) as clave:
-                return str(winreg.QueryValueEx(clave, "ServerName")[0]).strip() or None
+                return normalizar_servidor(str(winreg.QueryValueEx(clave, "ServerName")[0])) or None
         except OSError:
             return None
 
@@ -97,11 +97,19 @@ def _servidores_registro() -> list[str]:
     return [c for c in dict.fromkeys(candidatos) if c]
 
 
+def normalizar_servidor(servidor: str) -> str:
+    """Farmatic may store the server as a UNC-style name (\\\\host); ODBC wants plain host[\\inst]."""
+    return servidor.strip().lstrip("\\").strip()
+
+
 def _resuelve(servidor: str) -> bool:
     import socket
 
+    host = normalizar_servidor(servidor).split("\\")[0].split(",")[0].strip()
+    if not host:
+        return False
     try:
-        socket.gethostbyname(servidor.split("\\")[0].split(",")[0].strip())
+        socket.gethostbyname(host)
         return True
     except OSError:
         return False
