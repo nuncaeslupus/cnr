@@ -11,7 +11,8 @@ def _release(tag, nombres):
 
 
 @pytest.mark.parametrize("a, b", [("2.0.0", "2.1.0"), ("v2.9.0", "v2.10.0"), ("2.0", "2.0.1"),
-                                  ("1.9.9", "v2.0.0")])
+                                  ("1.9.9", "v2.0.0"),
+                                  ("0.2.0", "v0.10.0"), ("0.9.9", "0.10")])
 def test_versions_compare_numerically(a, b):
     assert version(a) < version(b)
 
