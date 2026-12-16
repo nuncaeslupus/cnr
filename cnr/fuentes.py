@@ -91,3 +91,21 @@ def cargar(ruta: Path) -> Config:
         ignorar={i.lower() for i in des.get("ignorar", [])},
         ruta_revisadas=ruta.parent / des.get("revisadas", "tablas-revisadas.txt"),
     )
+
+
+def guardar_conexion(ruta: Path, servidor: str, usuario: str) -> None:
+    """Rewrite [conexion] servidor/usuario in config.toml, keeping everything else."""
+    if usuario.strip().lower() == "sa":
+        raise ValueError("CNr no se conecta con 'sa'. Use un login de solo lectura (botica_ro).")
+    for valor in (servidor, usuario):
+        if not valor.strip() or "'" in valor or "\n" in valor:
+            raise ValueError(f"Valor no válido: {valor!r}")
+    texto = ruta.read_text(encoding="utf-8")
+    for clave, valor in (("servidor", servidor.strip()), ("usuario", usuario.strip())):
+        # TOML literal string: a backslash (SERVIDOR\\INSTANCIA) is kept as is.
+        patron = re.compile(rf"""^({clave}\s*=\s*)("[^"]*"|'[^']*')""", re.MULTILINE)
+        if patron.search(texto):
+            texto = patron.sub(lambda m: f"{m.group(1)}'{valor}'", texto, count=1)
+        else:
+            texto = texto.replace("[conexion]\n", f"[conexion]\n{clave} = '{valor}'\n", 1)
+    ruta.write_text(texto, encoding="utf-8")

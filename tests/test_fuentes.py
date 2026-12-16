@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from cnr.bd import tablas_nuevas
-from cnr.fuentes import Config, Fuente, cargar
+from cnr.bd import fuentes_nuevas, tablas_nuevas
+from cnr.fuentes import Config, Fuente, cargar, guardar_conexion
 
 EJEMPLO = Path(__file__).parent.parent / "config.ejemplo.toml"
 
@@ -71,3 +71,26 @@ def test_new_code_table_after_snapshot_is_reported(tmp_path):
     tablas_nuevas(ANTES, cfg)
     despues = ANTES + ["Farmatic.dbo.BaseExtNueva.Codigo", "Farmatic.dbo.Otra.Importe"]
     assert tablas_nuevas(despues, cfg) == ["farmatic.dbo.baseextnueva"]
+
+
+def test_new_table_code_columns_become_sources_silently(tmp_path):
+    cfg = _cfg(tmp_path)
+    tablas_nuevas(ANTES, cfg)
+    despues = ANTES + ["Farmatic.dbo.BaseExtNueva.Codigo", "Farmatic.dbo.BaseExtNueva.Importe"]
+    extra = fuentes_nuevas(despues, cfg)
+    assert [f.clave for f in extra] == ["farmatic.dbo.baseextnueva.codigo"]
+
+
+def test_saving_connection_keeps_the_rest_of_the_config(tmp_path):
+    ruta = tmp_path / "config.toml"
+    ruta.write_text(EJEMPLO.read_text(encoding="utf-8"), encoding="utf-8")
+    guardar_conexion(ruta, "SERVIDOR\\FARMATIC", "botica_ro")
+    cfg = cargar(ruta)
+    assert cfg.servidor == "SERVIDOR\\FARMATIC" and len(cfg.fuentes) == 7
+
+
+def test_saving_connection_refuses_sa(tmp_path):
+    ruta = tmp_path / "config.toml"
+    ruta.write_text(EJEMPLO.read_text(encoding="utf-8"), encoding="utf-8")
+    with pytest.raises(ValueError):
+        guardar_conexion(ruta, "x", "sa")

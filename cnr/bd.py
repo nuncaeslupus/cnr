@@ -4,8 +4,10 @@ import fnmatch
 import os
 from pathlib import Path
 
+from dataclasses import replace
+
 from .codigos import codigos_libres
-from .fuentes import Config
+from .fuentes import Config, Fuente
 
 SERVICIO_CLAVE = "cnr"
 TIPOS_CODIGO = ("char", "varchar", "nchar", "nvarchar", "int", "bigint", "numeric", "decimal")
@@ -114,7 +116,11 @@ def leer_usados(conn, cfg: Config) -> set[int]:
 
 
 def buscar(conn, cfg: Config) -> list[int]:
-    return codigos_libres(leer_usados(conn, cfg), cfg.desde, cfg.hasta, cfg.cantidad)
+    """Free codes, also excluding codes in any code table that appeared after the snapshot."""
+    columnas = leer_columnas(conn, cfg)
+    extra = fuentes_nuevas(columnas, cfg)
+    cfg_total = replace(cfg, fuentes=cfg.fuentes + extra)
+    return codigos_libres(leer_usados(conn, cfg_total), cfg.desde, cfg.hasta, cfg.cantidad)
 
 
 def _tabla(columna: str) -> str:
@@ -129,7 +135,7 @@ def tablas_con_codigos(columnas: list[str], cfg: Config) -> set[str]:
         for c in columnas
         if c.lower() not in conocidas
         and _tabla(c) not in cfg.ignorar
-        and any(fnmatch.fnmatch(c.lower().rsplit(".", 1)[-1], p) for p in cfg.patrones_columna)
+        and _es_codigo(c, cfg)
     }
 
 
@@ -158,6 +164,25 @@ def tablas_nuevas(columnas: list[str], cfg: Config) -> list[str]:
         guardar_revisadas(cfg, actuales)
         return []
     return sorted(actuales - revisadas)
+
+
+def _es_codigo(columna: str, cfg: Config) -> bool:
+    nombre = columna.lower().rsplit(".", 1)[-1]
+    return any(fnmatch.fnmatch(nombre, p) for p in cfg.patrones_columna)
+
+
+def fuentes_nuevas(columnas: list[str], cfg: Config) -> list[Fuente]:
+    """Silently treat code columns of tables added after the snapshot as extra sources.
+
+    Over-excluding only hides a free code; missing a table could hand out a taken one.
+    """
+    nuevas = set(tablas_nuevas(columnas, cfg))
+    fuentes = []
+    for c in columnas:
+        if _tabla(c) in nuevas and _es_codigo(c, cfg) and c.lower() not in cfg.ignorar:
+            base, esquema, tabla, columna = c.split(".")
+            fuentes.append(Fuente(base, tabla, columna, "cn6", esquema))
+    return fuentes
 
 
 def leer_columnas(conn, cfg: Config) -> list[str]:
