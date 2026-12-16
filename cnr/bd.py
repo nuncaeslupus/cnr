@@ -97,21 +97,63 @@ def _servidores_registro() -> list[str]:
     return [c for c in dict.fromkeys(candidatos) if c]
 
 
+def _resuelve(servidor: str) -> bool:
+    import socket
+
+    try:
+        socket.gethostbyname(servidor.split("\\")[0].split(",")[0].strip())
+        return True
+    except OSError:
+        return False
+
+
+def servidores_en_red(espera: float = 1.5) -> list[str]:
+    """SQL Server instances that answer the SQL Browser broadcast (UDP 1434) on the local network."""
+    import socket
+
+    encontrados: list[str] = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.settimeout(espera)
+        try:
+            s.sendto(b"\x02", ("255.255.255.255", 1434))
+            while True:
+                datos, _ = s.recvfrom(65535)
+                encontrados += _instancias(datos[3:].decode("ascii", "replace"))
+        except OSError:
+            pass
+    return list(dict.fromkeys(encontrados))
+
+
+def _instancias(respuesta: str) -> list[str]:
+    """Parse an SQL Browser reply: 'ServerName;X;InstanceName;Y;...;;' per instance."""
+    resultado = []
+    for bloque in respuesta.split(";;"):
+        campos = bloque.split(";")
+        datos = dict(zip(campos[0::2], campos[1::2]))
+        if "ServerName" in datos:
+            instancia = datos.get("InstanceName", "")
+            nombre = datos["ServerName"]
+            resultado.append(nombre if instancia in ("", "MSSQLSERVER") else f"{nombre}\\{instancia}")
+    return resultado
+
+
+def listar_servidores() -> list[str]:
+    """Servers to offer, best first: the one Farmatic uses on this PC, then any other on the network."""
+    try:
+        propios = [s for s in _servidores_registro() if _resuelve(s)]
+    except ImportError:  # not Windows
+        propios = []
+    vistos = {s.lower() for s in propios}
+    return propios + [s for s in servidores_en_red() if s.lower() not in vistos]
+
+
 def detectar_servidor() -> str | None:
     """The SQL server Farmatic uses on this PC, if its name still resolves on the network."""
     try:
-        import socket
-
-        for servidor in _servidores_registro():
-            host = servidor.split("\\")[0].split(",")[0].strip()
-            try:
-                socket.gethostbyname(host)
-                return servidor
-            except OSError:
-                continue
+        return next((s for s in _servidores_registro() if _resuelve(s)), None)
     except ImportError:
-        pass
-    return None
+        return None
 
 
 def _driver() -> str:
