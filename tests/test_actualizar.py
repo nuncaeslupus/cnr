@@ -53,3 +53,10 @@ def test_download_is_checked_against_size_and_hash():
         verificar(datos, n, hashlib.sha256(b"otra cosa").hexdigest())
     with pytest.raises(ValueError):
         verificar(datos + b"x", n, hashlib.sha256(datos + b"x").hexdigest())
+
+
+def test_fixed_name_copy_is_never_taken_for_the_versioned_installer():
+    n = novedad(_release("v0.3.0", ["CNr-instalador.exe", "CNr-instalador-0.3.0.exe",
+                                    "CNr-instalador-0.3.0.exe.sha256"]), "0.2.0")
+    assert n and n.nombre == "CNr-instalador-0.3.0.exe"
+    assert novedad(_release("v0.3.0", ["CNr-instalador.exe"]), "0.2.0") is None
