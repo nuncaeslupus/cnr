@@ -1,0 +1,83 @@
+# Source of docs/cnr-demo.gif, the README demo (reelspec storyboard).
+# Rebuild from the repo root with uv, ffmpeg and Playwright's Chromium:
+#   uvx --from git+https://github.com/nuncaeslupus/reelspec reelspec render docs/demo/board.yaml --format gif -o docs/demo/cnr
+#   mv docs/demo/cnr.gif docs/cnr-demo.gif
+# then commit docs/cnr-demo.gif.
+version: 1
+title: CNr en 25 segundos
+description: >-
+  CNr abre ya mostrando el código nacional libre más bajo; ⧉ lo copia y «Generar otro» da el
+  siguiente; comprueba artículos, bases externas, sinónimos y el catálogo del Consejo; solo lee.
+preset: readme-gif
+defaults: { transition: fade }
+scenes:
+  # 1. Qué es.
+  - dur: 4
+    title: { text: CNr, sub: "El código nacional libre más bajo para Farmatic" }
+  # 2. La ventana real (cnr/ventana.py): etiqueta, código, ⧉ y «Generar otro».
+  - dur: 9
+    canvas:
+      elements:
+        - { id: win, type: frame-window, skin: windows-light, title: CNr, at: [180, 55, 440, 320] }
+        - { id: menu, type: text, in: win, font: ui, size: 15, color: "#2f3532", text: "Opciones    Ayuda", at: [16, 35, 300, 22] }
+        - { id: sep, type: shape, in: win, fill: "#e5e7e6", at: [0, 62, 440, 1] }
+        - { id: lbl, type: text, in: win, font: ui, size: 16, color: "#5f6562", align: right, text: "Código Nacional libre", at: [40, 92, 290, 22] }
+        - { id: code, type: text, in: win, font: ui, size: 62, color: "#0f3d2a", align: right, text: "000137", at: [40, 118, 290, 76] }
+        - { id: copy, type: text, in: win, font: ui, size: 40, color: "#1f8a5b", align: center, text: "⧉", at: [344, 130, 56, 56] }
+        - { id: btn, type: shape, in: win, fill: "#1f8a5b", radius: 2, at: [40, 228, 360, 54] }
+        - { id: btxt, type: text, in: win, font: ui, size: 21, color: "#ffffff", align: center, text: "Generar otro", at: [40, 241, 360, 30] }
+        - { id: ok, type: sticker, text: "Copiado", at: [636, 168, 140, 48] }
+        - { id: ptr, type: cursor, at: [720, 420] }
+      timeline:
+        - { at: 0, target: win, action: scale-in, dur: 0.6 }
+        - { at: 1.6, target: ptr, action: move, to: copy, dur: 1 }
+        - { at: +0, target: ptr, action: click }
+        - { at: +0, target: copy, action: set, text: "✓" }
+        - { at: +0.1, target: ok, action: stick, dur: 0.6 }
+        - { at: 4.4, target: copy, action: set, text: "⧉" }
+        - { at: +0, target: ok, action: fade-out, dur: 0.4 }
+        - { at: 5.0, target: ptr, action: move, to: btxt, dur: 0.9 }
+        - { at: +0, target: ptr, action: click }
+        - { at: +0, target: btn, action: set, fill: "#19744c" }
+        - { at: +0.25, target: btn, action: set, fill: "#1f8a5b" }
+        - { at: +0, target: code, action: set, text: "000142" }
+        - { at: +0, target: code, action: pulse, dur: 0.6 }
+  # 3. Qué comprueba: las cuatro fuentes, una a una.
+  - dur: 6
+    canvas:
+      elements:
+        - { id: head, type: text, font: heading, size: 32, weight: 700, align: center, text: "Libre en todas las fuentes", at: [0, 60, 800, 44] }
+        - id: chk
+          type: checklist
+          style: select
+          color: "#1f8a5b"
+          items:
+            - { text: "Artículos", done: false }
+            - { text: "Bases externas", done: false }
+            - { text: "Sinónimos", done: false }
+            - { text: "Catálogo del Consejo", done: false }
+          at: [220, 135, 360, 192]
+      timeline:
+        - { at: 0, target: head, action: fade-in, dur: 0.4 }
+        - { at: 0.3, target: chk, action: fade-in, dur: 0.4 }
+        - { at: 1.2, target: chk, action: tick, index: 0 }
+        - { at: 2.2, target: chk, action: tick, index: 1 }
+        - { at: 3.2, target: chk, action: tick, index: 2 }
+        - { at: 4.2, target: chk, action: tick, index: 3 }
+  # 4. Solo lee.
+  - dur: 3.5
+    canvas:
+      elements:
+        - { id: db, type: icon, name: database, at: [370, 125, 60, 60] }
+        - { id: t1, type: text, font: heading, size: 40, weight: 700, align: center, text: "Solo lee:", at: [0, 215, 800, 52] }
+        - { id: t2, type: text, font: heading, size: 34, align: center, text: "nunca escribe en Farmatic", at: [0, 273, 800, 48] }
+      timeline:
+        - { at: 0, target: db, action: pop-in, dur: 0.4 }
+        - { at: 0.4, target: t1, action: fade-in, dur: 0.4 }
+        - { at: 1.0, target: t2, action: fade-in, dur: 0.4 }
+  - dur: 3.5
+    outro:
+      text: CNr
+      sub: "Descargue el instalador"
+      cmd: github.com/nuncaeslupus/cnr/releases/latest
+      url: github.com/nuncaeslupus/cnr
