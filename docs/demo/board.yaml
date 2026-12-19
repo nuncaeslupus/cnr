@@ -8,6 +8,7 @@ title: CNr en 25 segundos
 description: >-
   CNr abre ya mostrando el código nacional libre más bajo; ⧉ lo copia y «Generar otro» da el
   siguiente; comprueba artículos, bases externas, sinónimos y el catálogo del Consejo; solo lee.
+theme: theme.yaml
 preset: readme-gif
 defaults: { transition: fade }
 scenes:
@@ -21,11 +22,11 @@ scenes:
         - { id: win, type: frame-window, skin: windows-light, title: CNr, at: [180, 55, 440, 320] }
         - { id: menu, type: text, in: win, font: ui, size: 15, color: "#2f3532", text: "Opciones    Ayuda", at: [16, 35, 300, 22] }
         - { id: sep, type: shape, in: win, fill: "#e5e7e6", at: [0, 62, 440, 1] }
-        - { id: lbl, type: text, in: win, font: ui, size: 16, color: "#5f6562", align: right, text: "Código Nacional libre", at: [40, 92, 290, 22] }
-        - { id: code, type: text, in: win, font: ui, size: 62, color: "#0f3d2a", align: right, text: "000137", at: [40, 118, 290, 76] }
-        - { id: copy, type: text, in: win, font: ui, size: 40, color: "#1f8a5b", align: center, text: "⧉", at: [344, 130, 56, 56] }
-        - { id: btn, type: shape, in: win, fill: "#1f8a5b", radius: 2, at: [40, 228, 360, 54] }
-        - { id: btxt, type: text, in: win, font: ui, size: 21, color: "#ffffff", align: center, text: "Generar otro", at: [40, 241, 360, 30] }
+        - { id: lbl, type: text, in: win, font: ui, size: 16, color: dim, align: right, text: "Código Nacional libre", at: [40, 92, 290, 22] }
+        - { id: code, type: text, in: win, font: ui, size: 62, color: ink, align: right, text: "000137", at: [40, 118, 290, 76] }
+        - { id: copy, type: text, in: win, font: ui, size: 40, color: accent, align: center, text: "⧉", at: [344, 130, 56, 56] }
+        - { id: btn, type: shape, in: win, fill: accent, radius: 2, at: [40, 228, 360, 54] }
+        - { id: btxt, type: text, in: win, font: ui, size: 24, weight: 700, color: "#ffffff", align: center, text: "Generar otro", at: [40, 241, 360, 30] }
         - { id: ok, type: sticker, text: "Copiado", at: [636, 168, 140, 48] }
         - { id: ptr, type: cursor, at: [720, 420] }
       timeline:
@@ -39,7 +40,7 @@ scenes:
         - { at: 5.0, target: ptr, action: move, to: btxt, dur: 0.9 }
         - { at: +0, target: ptr, action: click }
         - { at: +0, target: btn, action: set, fill: "#19744c" }
-        - { at: +0.25, target: btn, action: set, fill: "#1f8a5b" }
+        - { at: +0.25, target: btn, action: set, fill: accent }
         - { at: +0, target: code, action: set, text: "000142" }
         - { at: +0, target: code, action: pulse, dur: 0.6 }
   # 3. Qué comprueba: las cuatro fuentes, una a una.
@@ -50,7 +51,7 @@ scenes:
         - id: chk
           type: checklist
           style: select
-          color: "#1f8a5b"
+          color: accent
           items:
             - { text: "Artículos", done: false }
             - { text: "Bases externas", done: false }

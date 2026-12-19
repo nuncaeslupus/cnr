@@ -1,0 +1,19 @@
+# Imported by `reelspec brand import` from tokens.css; check it with a board.
+name: cnr
+extends: default
+palette:
+  bg: '#eef5f1'
+  ink: '#0f3d2a'
+  accent: '#1f8a5b'
+  panel: '#ffffff'
+  dim: '#5f6562'
+brand:
+  lock:
+  - palette
+  - fonts
+  allow:
+  - bg
+  - transition
+  - pace
+  - layout
+  - motion
