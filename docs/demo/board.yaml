@@ -1,84 +1,82 @@
 # Source of docs/cnr-demo.gif, the README demo (reelspec storyboard).
 # Rebuild from the repo root with uv, ffmpeg and Playwright's Chromium:
-#   uvx --from git+https://github.com/nuncaeslupus/reelspec reelspec render docs/demo/board.yaml --format gif -o docs/demo/cnr
+#   uvx --from git+https://github.com/nuncaeslupus/reelspec@v0.8.0 reelspec render docs/demo/board.yaml --format gif -o docs/demo/cnr
 #   mv docs/demo/cnr.gif docs/cnr-demo.gif
-# then commit docs/cnr-demo.gif.
+# then commit docs/cnr-demo.gif (farma-kit shows a copy: public/programas/img/cnr-demo.gif).
 version: 1
-title: CNr en 25 segundos
+title: "CNr: códigos nacionales libres para Farmatic"
 description: >-
-  CNr abre ya mostrando el código nacional libre más bajo; ⧉ lo copia y «Generar otro» da el
-  siguiente; comprueba artículos, bases externas, sinónimos y el catálogo del Consejo; solo lee.
+  CNr se abre y ya muestra un código nacional libre; un clic lo copia y otro clic da el siguiente.
 theme: theme.yaml
 preset: readme-gif
 defaults: { transition: fade }
 scenes:
-  # 1. Qué es.
-  - dur: 4
-    title: { text: CNr, sub: "El código nacional libre más bajo para Farmatic" }
-  # 2. La ventana real (cnr/ventana.py): etiqueta, código, ⧉ y «Generar otro».
-  - dur: 9
+  # 1. Qué es: logo solo, entra el nombre, suben y aparece la frase.
+  - id: que-es
+    dur: 5
+    pace: hold
     canvas:
+      size: [800, 450]
       elements:
-        - { id: win, type: frame-window, skin: windows-light, title: CNr, at: [180, 55, 440, 320] }
-        - { id: menu, type: text, in: win, font: ui, size: 15, color: "#2f3532", text: "Opciones    Ayuda", at: [16, 35, 300, 22] }
-        - { id: sep, type: shape, in: win, fill: "#e5e7e6", at: [0, 62, 440, 1] }
-        - { id: lbl, type: text, in: win, font: ui, size: 16, color: dim, align: right, text: "Código Nacional libre", at: [40, 92, 290, 22] }
-        - { id: code, type: text, in: win, font: ui, size: 62, color: ink, align: right, text: "000137", at: [40, 118, 290, 76] }
-        - { id: copy, type: text, in: win, font: ui, size: 40, color: accent, align: center, text: "⧉", at: [344, 130, 56, 56] }
-        - { id: btn, type: shape, in: win, fill: accent, radius: 2, at: [40, 228, 360, 54] }
-        - { id: btxt, type: text, in: win, font: ui, size: 24, weight: 700, color: "#ffffff", align: center, text: "Generar otro", at: [40, 241, 360, 30] }
-        - { id: ok, type: sticker, text: "Copiado", at: [636, 168, 140, 48] }
-        - { id: ptr, type: cursor, at: [720, 420] }
+        - { id: logo, type: image, src: logo.svg, at: [360, 185, 80, 80] }
+        - { id: name, type: html, src: { html: '<div style="font:800 60px/80px Inter,sans-serif;letter-spacing:-1.2px;color:#0f3d2a;white-space:nowrap">CN<span style="color:#1f8a5b">r</span></div>' }, at: [398, 185, 130, 80] }
+        - { id: big, type: text, text: "Códigos nacionales libres\npara Farmatic", font: heading, size: 34, weight: 700, align: center, at: [30, 236, 740, 96] }
       timeline:
-        - { at: 0, target: win, action: scale-in, dur: 0.6 }
-        - { at: 1.6, target: ptr, action: move, to: copy, dur: 1 }
+        - { at: 0.1, target: logo, action: pop-in, dur: 0.5 }
+        - { at: 0.9, target: logo, action: animate, to: { at: [298, 185] }, dur: 0.5, ease: in-out }
+        - { at: 1.2, target: name, action: wipe-in, from: left, dur: 0.5, ease: in-out }
+        - { at: 2.1, target: logo, action: animate, to: { at: [298, 104] }, dur: 0.5, ease: in-out }
+        - { at: 2.1, target: name, action: animate, to: { at: [398, 104] }, dur: 0.5, ease: in-out }
+        - { at: 2.6, target: big, action: slide-in, from: bottom, by: 30, dur: 0.5 }
+  # 2. La ventana real (cnr/ventana.py): abrir, copiar, generar otro.
+  - id: uso
+    dur: 9.5
+    pace: hold
+    canvas:
+      size: [800, 450]
+      elements:
+        - { id: win, type: frame-window, skin: windows-light, title: CNr, at: [180, 24, 440, 338] }
+        - { id: menu, type: text, in: win, font: ui, size: 15, color: "#2f3532", text: "Opciones    Ayuda", at: [16, 8, 300, 22] }
+        - { id: sep, type: shape, in: win, fill: "#e5e7e6", at: [0, 38, 440, 1] }
+        - { id: lbl, type: text, in: win, font: ui, size: 16, color: dim, align: right, text: "Código Nacional libre", at: [40, 72, 290, 22] }
+        - { id: code, type: text, in: win, font: ui, size: 62, color: "#0f3d2a", align: right, text: "000137", at: [40, 98, 290, 76] }
+        - { id: copy, type: text, in: win, font: ui, size: 40, color: accent, align: center, text: "⧉", at: [344, 110, 56, 56] }
+        - { id: btn, type: shape, in: win, fill: accent, radius: 2, at: [40, 212, 360, 54] }
+        - { id: btxt, type: text, in: win, font: ui, size: 24, weight: 400, color: "#ffffff", align: center, text: "Generar otro", at: [40, 225, 360, 30] }
+        - { id: c1, type: text, font: heading, size: 28, weight: 700, align: center, text: "Al abrirlo, ya hay un código libre", at: [0, 386, 800, 40] }
+        - { id: c2, type: text, font: heading, size: 28, weight: 700, align: center, text: "Un clic lo copia", at: [0, 386, 800, 40] }
+        - { id: c3, type: text, font: heading, size: 28, weight: 700, align: center, text: "Otro clic, otro código", at: [0, 386, 800, 40] }
+        - { id: ptr, type: cursor, at: [720, 330] }
+      timeline:
+        - { at: 0, target: win, action: scale-in, dur: 0.5 }
+        - { at: 0.5, target: c1, action: fade-in, dur: 0.4 }
+        - { at: 2.8, target: ptr, action: move, to: copy, dur: 0.9 }
         - { at: +0, target: ptr, action: click }
-        - { at: +0, target: copy, action: set, text: "✓" }
-        - { at: +0.1, target: ok, action: stick, dur: 0.6 }
-        - { at: 4.4, target: copy, action: set, text: "⧉" }
-        - { at: +0, target: ok, action: fade-out, dur: 0.4 }
-        - { at: 5.0, target: ptr, action: move, to: btxt, dur: 0.9 }
+        - { at: 3.7, target: copy, action: set, text: "✓" }
+        - { at: 3.7, target: c1, action: fade-out, dur: 0.2 }
+        - { at: 3.9, target: c2, action: fade-in, dur: 0.3 }
+        - { at: 5.0, target: copy, action: set, text: "⧉" }
+        - { at: 5.6, target: ptr, action: move, to: btxt, dur: 0.8 }
         - { at: +0, target: ptr, action: click }
-        - { at: +0, target: btn, action: set, fill: "#19744c" }
-        - { at: +0.25, target: btn, action: set, fill: accent }
-        - { at: +0, target: code, action: set, text: "000142" }
-        - { at: +0, target: code, action: pulse, dur: 0.6 }
-  # 3. Qué comprueba: las cuatro fuentes, una a una.
-  - dur: 6
+        - { at: 6.4, target: btn, action: set, fill: "#19744c" }
+        - { at: 6.65, target: btn, action: set, fill: accent }
+        - { at: 6.65, target: code, action: set, text: "000142" }
+        - { at: 6.65, target: code, action: pulse, dur: 0.6 }
+        - { at: 6.4, target: c2, action: fade-out, dur: 0.2 }
+        - { at: 6.6, target: c3, action: fade-in, dur: 0.3 }
+  # 3. Cierre: lo que tranquiliza y dónde está.
+  - id: fin
+    dur: 4
+    pace: hold
     canvas:
+      size: [800, 450]
       elements:
-        - { id: head, type: text, font: heading, size: 32, weight: 700, align: center, text: "Libre en todas las fuentes", at: [0, 60, 800, 44] }
-        - id: chk
-          type: checklist
-          style: select
-          color: accent
-          items:
-            - { text: "Artículos", done: false }
-            - { text: "Bases externas", done: false }
-            - { text: "Sinónimos", done: false }
-            - { text: "Catálogo del Consejo", done: false }
-          at: [220, 135, 360, 192]
+        - { id: logo, type: image, src: logo.svg, at: [298, 104, 80, 80] }
+        - { id: name, type: html, src: { html: '<div style="font:800 60px/80px Inter,sans-serif;letter-spacing:-1.2px;color:#0f3d2a;white-space:nowrap">CN<span style="color:#1f8a5b">r</span></div>' }, at: [398, 104, 130, 80] }
+        - { id: big, type: text, text: "Gratis para Windows", font: heading, size: 34, weight: 700, align: center, at: [30, 224, 740, 46] }
+        - { id: sub, type: text, text: "Solo lee: nunca escribe en Farmatic", size: 24, align: center, at: [30, 286, 740, 36] }
       timeline:
-        - { at: 0, target: head, action: fade-in, dur: 0.4 }
-        - { at: 0.3, target: chk, action: fade-in, dur: 0.4 }
-        - { at: 1.2, target: chk, action: tick, index: 0 }
-        - { at: 2.2, target: chk, action: tick, index: 1 }
-        - { at: 3.2, target: chk, action: tick, index: 2 }
-        - { at: 4.2, target: chk, action: tick, index: 3 }
-  # 4. Solo lee.
-  - dur: 3.5
-    canvas:
-      elements:
-        - { id: db, type: icon, name: database, at: [370, 125, 60, 60] }
-        - { id: t1, type: text, font: heading, size: 40, weight: 700, align: center, text: "Solo lee:", at: [0, 215, 800, 52] }
-        - { id: t2, type: text, font: heading, size: 34, align: center, text: "nunca escribe en Farmatic", at: [0, 273, 800, 48] }
-      timeline:
-        - { at: 0, target: db, action: pop-in, dur: 0.4 }
-        - { at: 0.4, target: t1, action: fade-in, dur: 0.4 }
-        - { at: 1.0, target: t2, action: fade-in, dur: 0.4 }
-  - dur: 3.5
-    outro:
-      text: CNr
-      sub: "Descargue el instalador"
-      cmd: github.com/nuncaeslupus/cnr/releases/latest
-      url: github.com/nuncaeslupus/cnr
+        - { at: 0.1, target: logo, action: fade-in, dur: 0.4 }
+        - { at: 0.1, target: name, action: fade-in, dur: 0.4 }
+        - { at: 0.5, target: big, action: fade-in, dur: 0.4 }
+        - { at: 0.9, target: sub, action: fade-in, dur: 0.4 }
