@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 
 from . import __version__, actualizar, bd
 from .fuentes import (
+    Config,
     borrar_conexion,
     cargar,
     detectar_con_farmatic,
@@ -169,7 +170,7 @@ class Ventana(tk.Frame):
         self.carga = Pulso(self)
 
         menu = tk.Menu(raiz)
-        opciones = tk.Menu(menu, tearoff=0)
+        self.opciones = opciones = tk.Menu(menu, tearoff=0)
         opciones.add_command(label="Conexión…", command=self.conexion)
         self.buscar_novedades = tk.BooleanVar(value=not self._marca_sin_novedades().exists())
         if actualizar.disponible():
@@ -256,9 +257,7 @@ class Ventana(tk.Frame):
 
     # --- search ---------------------------------------------------------------
     def _ocupado(self, si: bool) -> None:
-        estado = "disabled" if si else "normal"
-        self.copia.config(state=estado)
-        self.otro.config(state=estado, bg=VERDE_APAGADO if si else VERDE)
+        self._activar(not si)
         if si:
             self.texto.set(VACIO)
             self.carga.place(in_=self.campo, relx=1.0, rely=0.5, anchor="e")
@@ -266,7 +265,14 @@ class Ventana(tk.Frame):
         else:
             self.carga.stop()
             self.carga.place_forget()
-        self.raiz.config(cursor="watch" if si else "")
+
+    def _activar(self, si: bool) -> None:
+        """One worker at a time: nothing that starts another can be used until it ends."""
+        estado = "normal" if si else "disabled"
+        self.copia.config(state=estado)
+        self.otro.config(state=estado, bg=VERDE if si else VERDE_APAGADO)
+        self.opciones.entryconfig("Conexión…", state=estado)
+        self.raiz.config(cursor="" if si else "watch")
 
     def cerrar_conexion(self) -> None:
         if self.conn is not None:
@@ -343,10 +349,7 @@ class Ventana(tk.Frame):
 
     def _mas(self, ultimo: int, fin) -> None:
         """Codes after `ultimo`, on the open connection: no «Conectando…». `fin` gets the result."""
-        for boton in (self.copia, self.otro):
-            boton.config(state="disabled")
-        self.otro.config(bg=VERDE_APAGADO)
-        self.raiz.config(cursor="watch")
+        self._activar(False)
 
         def trabajo() -> None:
             conn = self.conn
@@ -373,10 +376,7 @@ class Ventana(tk.Frame):
 
     def _mas_listo(self, resultado, error, conn, fin) -> None:
         self.conn = conn
-        for boton in (self.copia, self.otro):
-            boton.config(state="normal")
-        self.otro.config(bg=VERDE)
-        self.raiz.config(cursor="")
+        self._activar(True)
         if error is not None:
             messagebox.showerror("CNr", str(error), parent=self.raiz)
         else:
@@ -420,10 +420,12 @@ class Ventana(tk.Frame):
 
     def revisar_nuevas(self) -> None:
         """Ask what the new code columns hold; until answered, they count as taken codes."""
-        claves = self.sin_revisar
+        claves = self.sin_revisar[:10]  # the answer covers only the columns shown
         if not claves or str(self.otro["state"]) == "disabled":
             return
-        lista = "\n".join(claves[:10]) + (f"\n… y {len(claves) - 10} más" if len(claves) > 10 else "")
+        lista, resto = "\n".join(claves), len(self.sin_revisar) - len(claves)
+        if resto:
+            lista += f"\n\n(Hay {resto} más: CNr preguntará por ellas después.)"
         leer = messagebox.askyesnocancel(
             "CNr", f"Desde la última revisión han aparecido estas columnas:\n\n{lista}\n\n"
             "¿Alguna guarda códigos de artículos?\n\n"
@@ -730,10 +732,9 @@ class Conexion(tk.Toplevel):
         ruta = self.ventana.ruta_config
         try:
             if ruta.exists():
-                try:
-                    bd.borrar_clave(cargar(ruta))
-                except ValueError:  # already without server or user: nothing saved for it
-                    pass
+                con = leer_conexion(ruta)
+                if con.get("servidor") and con.get("usuario"):
+                    bd.borrar_clave(Config(servidor=str(con["servidor"]), usuario=str(con["usuario"])))
                 borrar_conexion(ruta)
             else:
                 _crear_config(ruta)

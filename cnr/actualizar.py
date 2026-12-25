@@ -94,7 +94,7 @@ def orden_instalar(ruta: Path, programa: str) -> str:
     download.
     """
     return (f'cmd.exe /d /s /c "start "" /wait "{ruta}" /SILENT /CLOSEAPPLICATIONS /SP- /NOCANCEL'
-            f' || start "" "{programa}" & rd /s /q "{ruta.parent}""')
+            f' & (if errorlevel 1 start "" "{programa}") & rd /s /q "{ruta.parent}""')
 
 
 def instalar(ruta: Path) -> None:

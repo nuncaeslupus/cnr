@@ -320,7 +320,10 @@ def conectar(cfg: Config, clave: str | None = None):
 
 
 def _no_leida(que: str, ignorar: str, exc: Exception) -> str:
-    return (f"No se pudo leer {que}: {exc}\n\nSolo si no existe o no guarda códigos de artículos, "
+    aviso = f"No se pudo leer {que}: {exc}"
+    if not exc.args or exc.args[0] not in ("42S02", "42000"):  # missing object, no permission
+        return aviso
+    return (f"{aviso}\n\nSolo si no existe o no guarda códigos de artículos, "
             f"añada '{ignorar}' a la lista «ignorar» de [descubrir] en config.toml.")
 
 
