@@ -421,19 +421,21 @@ class Ventana(tk.Frame):
         claves = self.sin_revisar
         if not claves or str(self.otro["state"]) == "disabled":
             return
-        lista = "\n".join(claves[:10]) + (f"\n… y {len(claves) - 10} más" if len(claves) > 10 else "")
-        messagebox.showinfo(
-            "CNr", "Farmatic tiene tablas nuevas, por ejemplo tras una actualización.\n\n"
-            "No tiene que hacer nada: CNr ya las tiene en cuenta y puede seguir usando los códigos "
-            "que le da.\n\n"
-            f"Para su informático, estas son las columnas nuevas:\n{lista}", parent=self.raiz)
         try:
-            bd.marcar_revisadas(cargar(self.ruta_config), claves, leer=True)
+            cfg = cargar(self.ruta_config)
+            bd.marcar_revisadas(cfg, claves, leer=True)
         except Exception as exc:
             messagebox.showerror("CNr", str(exc), parent=self.raiz)
             return
         self.sin_revisar = []
         self.nuevas.grid_remove()
+        lista = "\n".join(claves[:10]) + (f"\n… y {len(claves) - 10} más" if len(claves) > 10 else "")
+        messagebox.showinfo(
+            "CNr", "Farmatic tiene tablas nuevas, por ejemplo tras una actualización.\n\n"
+            "No tiene que hacer nada: CNr ya las tiene en cuenta y puede seguir usando los códigos "
+            "que le da.\n\n"
+            f"Para su informático, estas son las columnas nuevas:\n{lista}\n\n"
+            f"Quedan apuntadas con «leer» en {cfg.ruta_revisadas}", parent=self.raiz)
 
     # --- menus ----------------------------------------------------------------
     def conexion(self) -> None:

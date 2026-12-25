@@ -103,7 +103,7 @@ el instalador y lo publica en *Releases* con un certificado de procedencia, que 
 
 **Firma de las actualizaciones.** CNr solo instala una versión cuya huella esté firmada con la
 clave privada del autor; la pública va en `CLAVE_PUBLICA`, en `cnr/actualizar.py`. Sin clave no se
-puede publicar. Para crearla, una sola vez:
+puede publicar. Para crearla, una sola vez y fuera de la carpeta del repositorio:
 
 ```
 openssl genrsa -out cnr-firma.pem 3072

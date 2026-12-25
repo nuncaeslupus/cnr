@@ -5,3 +5,4 @@ dist/
 .venv/
 config.toml
 *.spec
+*.pem

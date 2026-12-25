@@ -16,7 +16,7 @@ URL_ULTIMA = "https://api.github.com/repos/nuncaeslupus/cnr/releases/latest"
 INSTALADOR = re.compile(r"^CNr-instalador-(\d+(?:\.\d+)*)\.exe$")
 # RSA public key (modulus in hex, exponent 65537) of the maintainer, who alone holds the private
 # one. It signs each installer's hash file. Empty: no update is accepted, and none can be published.
-CLAVE_PUBLICA = ""
+CLAVE_PUBLICA = ""  # noqa: E501
 ESPERA = 5  # seconds; a slow network must never hold the window
 
 

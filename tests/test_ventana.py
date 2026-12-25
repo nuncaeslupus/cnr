@@ -128,7 +128,8 @@ def test_new_tables_need_no_decision(app, monkeypatch):
     assert app.v.nuevas.winfo_manager() == "grid" and app.v.texto.get() == "000001"
     app.v.revisar_nuevas()
     assert "No tiene que hacer nada" in app.avisos[0] and "2 más" in app.avisos[0]
-    assert marcadas == [(app.sin_revisar, True)]  # still read, no longer announced
+    assert "tablas-revisadas.txt" in app.avisos[0]
+    assert marcadas == [(app.sin_revisar, True)] and len(marcadas[0][0]) == 12  # still read, no longer announced
     assert app.v.nuevas.winfo_manager() == "" and app.v.texto.get() == "000001"
 
 
