@@ -1,8 +1,12 @@
 import hashlib
+import shutil
+import subprocess
+import sys
+import time
 
 import pytest
 
-from cnr.actualizar import Novedad, hash_esperado, novedad, verificar, version
+from cnr.actualizar import Novedad, hash_esperado, novedad, orden_instalar, verificar, version
 
 
 def _release(tag, nombres):
@@ -60,3 +64,24 @@ def test_fixed_name_copy_is_never_taken_for_the_versioned_installer():
                                     "CNr-instalador-0.3.0.exe.sha256"]), "0.2.0")
     assert n and n.nombre == "CNr-instalador-0.3.0.exe"
     assert novedad(_release("v0.3.0", ["CNr-instalador.exe"]), "0.2.0") is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd.exe")
+@pytest.mark.parametrize("falla", [True, False])
+def test_a_failed_update_reopens_the_program_and_always_deletes_the_download(tmp_path, falla):
+    descarga = tmp_path / "des carga"
+    descarga.mkdir()
+    # Both ignore or reject the installer's options: where.exe fails, rundll32.exe returns 0.
+    origen = shutil.which("where.exe" if falla else "rundll32.exe")
+    instalador = descarga / "CNr-instalador-9.exe"
+    shutil.copyfile(origen, instalador)
+    marca = tmp_path / "abierto.txt"
+    programa = tmp_path / "CNr prueba.cmd"
+    programa.write_text(f'@echo x> "{marca}"\n@exit\n', encoding="ascii")
+    subprocess.run(orden_instalar(instalador, str(programa)), timeout=60, check=False)
+    for _ in range(50):
+        if marca.exists() or not falla:
+            break
+        time.sleep(0.2)
+    assert marca.exists() == falla
+    assert not descarga.exists()

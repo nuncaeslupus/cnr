@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("orden", nargs="?", default="ventana",
                    choices=["ventana", "buscar", "descubrir", "guardar-clave", "farmatic"])
     p.add_argument("--aceptar", action="store_true",
-                   help="con «descubrir»: marca todas las tablas actuales como revisadas")
+                   help="con «descubrir»: marca todas las columnas nuevas como revisadas (CNr deja de leerlas)")
     args = p.parse_args(argv)
 
     if args.orden == "ventana":
@@ -42,17 +42,21 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         conn = bd.conectar(cfg)
         if args.orden == "descubrir":
-            if args.aceptar:
-                bd.aceptar_nuevas(conn, cfg)
-                print("Tablas marcadas como revisadas.")
-                return 0
             nuevas = bd.descubrir(conn, cfg)
+            if args.aceptar:
+                bd.marcar_revisadas(cfg, nuevas)
+                print("Columnas marcadas como revisadas.")
+                return 0
             for t in nuevas:
                 print(t)
-            print(f"{len(nuevas)} tablas nuevas con códigos sin revisar.", file=sys.stderr)
+            print(f"{len(nuevas)} columnas nuevas con códigos sin revisar.", file=sys.stderr)
             return 1 if nuevas else 0
-        for cn in bd.buscar(conn, cfg):
+        resultado = bd.buscar(conn, cfg)
+        for cn in resultado.libres:
             print(formatear(cn))
+        if resultado.sin_revisar:
+            print(f"{len(resultado.sin_revisar)} columnas nuevas sin revisar, ya tenidas en cuenta "
+                  "(véalas con «descubrir»).", file=sys.stderr)
         return 0
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)

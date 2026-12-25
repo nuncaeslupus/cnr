@@ -12,7 +12,7 @@ dependencies = ["pyodbc>=5", "keyring>=25"]
 Repository = "https://github.com/nuncaeslupus/cnr"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyinstaller>=6"]
+dev = ["pytest>=8", "pyinstaller>=6", "ruff>=0.14"]
 
 [project.scripts]
 cnr = "cnr.__main__:main"
@@ -26,3 +26,9 @@ version = {attr = "cnr.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["cnr*"]
+
+[tool.ruff]
+line-length = 115
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "UP"]

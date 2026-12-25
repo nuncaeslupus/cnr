@@ -2,12 +2,13 @@
 
 import fnmatch
 import os
-from pathlib import Path
-
+import re
 from dataclasses import replace
+from pathlib import Path
+from typing import NamedTuple
 
 from .codigos import codigos_libres
-from .fuentes import Config, Fuente
+from .fuentes import Config, Fuente, citar, escribir
 
 SERVICIO_CLAVE = "cnr"
 TIPOS_CODIGO = ("char", "varchar", "nchar", "nvarchar", "int", "bigint", "numeric", "decimal")
@@ -47,6 +48,8 @@ def clave_de_botica(cfg: Config) -> str | None:
     UTF-16LE password, at %LOCALAPPDATA%\\Botica\\secrets\\botica_ro.dpapi.
     """
     if cfg.usuario.lower() != "botica_ro" or "LOCALAPPDATA" not in os.environ:
+        return None
+    if not es_servidor_de_farmatic(cfg.servidor):
         return None
     ruta = Path(os.environ["LOCALAPPDATA"]) / "Botica" / "secrets" / "botica_ro.dpapi"
     if not ruta.exists():
@@ -131,10 +134,32 @@ def _primero(datos: dict[str, str], nombres: tuple[str, ...]) -> str | None:
     return next((planos[n] for n in nombres if n in planos), None)
 
 
+# One "name=value" of a connection string; a value in {}, "" or '' may contain ";" and doubles
+# its closing character.
+_PAR = re.compile(r"""([^=;]+)=(?:\s*\{((?:[^}]|\}\})*)\}\s*|\s*"((?:[^"]|"")*)"\s*|"""
+                  r"""\s*'((?:[^']|'')*)'\s*|([^;]*))(?:;|$)""")
+
+
+def _partes(cadena: str) -> dict[str, str]:
+    partes = {}
+    for m in _PAR.finditer(cadena):
+        nombre, llaves, dobles, simples, suelto = m.groups()
+        if llaves is not None:
+            valor = llaves.replace("}}", "}")
+        elif dobles is not None:
+            valor = dobles.replace('""', '"')
+        elif simples is not None:
+            valor = simples.replace("''", "'")
+        else:
+            valor = suelto
+        partes[nombre] = valor
+    return partes
+
+
 def login_de_valores(valores: dict[str, str]) -> tuple[str, str] | None:
     """(user, password) from Farmatic's registry values: a connection string, or separate values."""
     for texto in valores.values():
-        partes = dict(p.split("=", 1) for p in texto.split(";") if "=" in p)
+        partes = _partes(texto)
         usuario, clave = _primero(partes, _NOMBRES_USUARIO), _primero(partes, _NOMBRES_CLAVE)
         if usuario and clave is not None:
             return usuario.strip(), clave
@@ -155,8 +180,19 @@ def login_farmatic() -> tuple[str, str] | None:
     return login_de_valores(_valores(winreg.HKEY_LOCAL_MACHINE, _CLAVE_AGENTE))
 
 
+def es_servidor_de_farmatic(servidor: str) -> bool:
+    """Whether this is a server Farmatic itself uses on this PC."""
+    try:
+        propios = _servidores_registro()
+    except ImportError:  # not Windows
+        return False
+    return normalizar_servidor(servidor).lower() in {s.lower() for s in propios}
+
+
 def clave_de_farmatic(cfg: Config) -> str | None:
-    """Farmatic's own password, when the configured user is the one Farmatic uses."""
+    """Farmatic's own password, when server and user are the ones Farmatic uses."""
+    if not es_servidor_de_farmatic(cfg.servidor):
+        return None
     login = login_farmatic()
     return login[1] if login and login[0].lower() == cfg.usuario.lower() else None
 
@@ -195,47 +231,6 @@ def _resuelve(servidor: str) -> bool:
         return False
 
 
-def servidores_en_red(espera: float = 1.5) -> list[str]:
-    """SQL Server instances that answer the SQL Browser broadcast (UDP 1434) on the local network."""
-    import socket
-
-    encontrados: list[str] = []
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        s.settimeout(espera)
-        try:
-            s.sendto(b"\x02", ("255.255.255.255", 1434))
-            while True:
-                datos, _ = s.recvfrom(65535)
-                encontrados += _instancias(datos[3:].decode("ascii", "replace"))
-        except OSError:
-            pass
-    return list(dict.fromkeys(encontrados))
-
-
-def _instancias(respuesta: str) -> list[str]:
-    """Parse an SQL Browser reply: 'ServerName;X;InstanceName;Y;...;;' per instance."""
-    resultado = []
-    for bloque in respuesta.split(";;"):
-        campos = bloque.split(";")
-        datos = dict(zip(campos[0::2], campos[1::2]))
-        if "ServerName" in datos:
-            instancia = datos.get("InstanceName", "")
-            nombre = datos["ServerName"]
-            resultado.append(nombre if instancia in ("", "MSSQLSERVER") else f"{nombre}\\{instancia}")
-    return resultado
-
-
-def listar_servidores() -> list[str]:
-    """Servers to offer, best first: the one Farmatic uses on this PC, then any other on the network."""
-    try:
-        propios = [s for s in _servidores_registro() if _resuelve(s)]
-    except ImportError:  # not Windows
-        propios = []
-    vistos = {s.lower() for s in propios}
-    return propios + [s for s in servidores_en_red() if s.lower() not in vistos]
-
-
 def detectar_servidor() -> str | None:
     """The SQL server Farmatic uses on this PC, if its name still resolves on the network."""
     try:
@@ -267,12 +262,31 @@ def _driver() -> str:
     return disponibles[-1]
 
 
+def _valor_odbc(valor: str) -> str:
+    """A connection string value; in braces (with "}" doubled) when it would be misread bare."""
+    if re.search(r"[;{}]", valor) or valor != valor.strip():
+        return "{" + valor.replace("}", "}}") + "}"
+    return valor
+
+
+def cadena_conexion(cfg: Config, clave: str, driver: str) -> str:
+    if re.search(r"[;{}]", cfg.servidor):
+        raise ValueError(f"Nombre de servidor no válido: {cfg.servidor!r}")
+    return (
+        f"DRIVER={{{driver}}};SERVER={cfg.servidor};UID={_valor_odbc(cfg.usuario)};"
+        f"PWD={_valor_odbc(clave)};ApplicationIntent=ReadOnly;APP=CNr;"
+        + ("TrustServerCertificate=yes;" if cfg.confiar_certificado else "")
+    )
+
+
 def conectar(cfg: Config, clave: str | None = None):
     """Open a read-only connection; `clave` tries a password typed but not saved yet."""
     import pyodbc
 
+    guardada = False
     if clave is None:
         clave = clave_guardada(cfg)
+        guardada = clave is not None
     if clave is None:
         clave = clave_de_farmatic(cfg)
     if clave is None:
@@ -282,16 +296,17 @@ def conectar(cfg: Config, clave: str | None = None):
             f"No hay contraseña para {cfg.usuario} en {cfg.servidor}. "
             "Escríbala en Opciones › Conexión."
         )
-    cadena = (
-        f"DRIVER={{{_driver()}}};SERVER={cfg.servidor};UID={cfg.usuario};PWD={clave};"
-        "ApplicationIntent=ReadOnly;APP=CNr;"
-        + ("TrustServerCertificate=yes;" if cfg.confiar_certificado else "")
-    )
+    cadena = cadena_conexion(cfg, clave, _driver())
     try:
         conn = pyodbc.connect(cadena, autocommit=True, readonly=True, timeout=10)
     except pyodbc.Error as exc:
         estado = exc.args[0] if exc.args else ""
         if estado in ("28000", "42000"):
+            if guardada:
+                raise RuntimeError(
+                    f"El servidor {cfg.servidor} ha rechazado la contraseña guardada de "
+                    f"{cfg.usuario}. Escríbala de nuevo en Opciones › Conexión."
+                ) from exc
             raise RuntimeError(
                 f"El servidor {cfg.servidor} ha rechazado el usuario {cfg.usuario}. "
                 "Revise la contraseña (Opciones)."
@@ -304,6 +319,11 @@ def conectar(cfg: Config, clave: str | None = None):
     return conn
 
 
+def _no_leida(que: str, ignorar: str, exc: Exception) -> str:
+    return (f"No se pudo leer {que}: {exc}\n\nSolo si no existe o no guarda códigos de artículos, "
+            f"añada '{ignorar}' a la lista «ignorar» de [descubrir] en config.toml.")
+
+
 def leer_usados(conn, cfg: Config) -> set[int]:
     usados: set[int] = set()
     cur = conn.cursor()
@@ -311,104 +331,137 @@ def leer_usados(conn, cfg: Config) -> set[int]:
         try:
             cur.execute(fuente.sql(), cfg.desde, cfg.hasta)
         except Exception as exc:  # fail loudly: a skipped source could hand out a taken code
-            raise RuntimeError(f"No se pudo leer {fuente.clave}: {exc}") from exc
+            tabla = fuente.clave.rsplit(".", 1)[0]
+            raise RuntimeError(_no_leida(fuente.clave, tabla, exc)) from exc
         usados.update(fila[0] for fila in cur.fetchall() if fila[0] is not None)
     return usados
 
 
-def buscar(conn, cfg: Config, despues_de: int = 0) -> list[int]:
-    """Free codes, also excluding codes in any code table that appeared after the snapshot.
+class Columna(NamedTuple):
+    """A database column, as names: any of them may contain dots or other odd characters."""
+
+    base: str
+    esquema: str
+    tabla: str
+    columna: str
+
+    @property
+    def clave(self) -> str:
+        return ".".join(self).lower()
+
+    @property
+    def clave_tabla(self) -> str:
+        return ".".join(self[:3]).lower()
+
+
+class Busqueda(NamedTuple):
+    libres: list[int]
+    sin_revisar: list[str]  # code columns that appeared after the snapshot; already excluded
+
+
+def buscar(conn, cfg: Config, despues_de: int = 0) -> Busqueda:
+    """Free codes, also excluding codes in any code column that appeared after the snapshot.
     `despues_de` continues a previous batch: only codes above it are returned."""
     cfg = replace(cfg, desde=max(cfg.desde, despues_de + 1))
     if cfg.desde > cfg.hasta:
-        return []
-    columnas = leer_columnas(conn, cfg)
-    extra = fuentes_nuevas(columnas, cfg)
-    cfg_total = replace(cfg, fuentes=cfg.fuentes + extra)
-    return codigos_libres(leer_usados(conn, cfg_total), cfg.desde, cfg.hasta, cfg.cantidad)
+        return Busqueda([], [])
+    leer, avisar = columnas_nuevas(leer_columnas(conn, cfg), cfg)
+    extra = [Fuente(c.base, c.tabla, c.columna, c.esquema) for c in leer]
+    usados = leer_usados(conn, replace(cfg, fuentes=cfg.fuentes + extra))
+    return Busqueda(codigos_libres(usados, cfg.desde, cfg.hasta, cfg.cantidad),
+                    [c.clave for c in avisar])
 
 
-def _tabla(columna: str) -> str:
-    return columna.rsplit(".", 1)[0].lower()
+def columnas_con_codigos(columnas: list[Columna], cfg: Config) -> list[Columna]:
+    """Code-looking columns that are not a source or ignored."""
+    conocidas = {f.clave for f in cfg.fuentes}
+    return [c for c in columnas
+            if c.clave not in conocidas
+            and not cfg.ignorada(*c)
+            and any(fnmatch.fnmatchcase(c.columna.lower(), p) for p in cfg.patrones_columna)]
 
 
-def tablas_con_codigos(columnas: list[str], cfg: Config) -> set[str]:
-    """Tables (base.esquema.tabla) with a code-looking column that is not a source or ignored."""
-    conocidas = {f.clave for f in cfg.fuentes} | cfg.ignorar
-    return {
-        _tabla(c)
-        for c in columnas
-        if c.lower() not in conocidas
-        and _tabla(c) not in cfg.ignorar
-        and _es_codigo(c, cfg)
-    }
+# --- reviewed columns -----------------------------------------------------------
+# One key per line: "base.esquema.tabla.columna" is reviewed and not read; with "leer " in front
+# it is reviewed and read on every search. Files without this first line are from CNr 0.2 or
+# earlier and list tables instead of columns.
+_CABECERA = "# CNr: columnas con aspecto de código ya revisadas"
+_LEER = "leer "
 
 
-def leer_revisadas(cfg: Config) -> set[str] | None:
-    """Reviewed-table snapshot, or None when it was never taken."""
-    if cfg.ruta_revisadas is None or not cfg.ruta_revisadas.exists():
+def _copia(ruta: Path) -> Path:
+    return ruta.with_name(ruta.name + ".bak")
+
+
+def leer_revisadas(cfg: Config, columnas: list[Columna]) -> dict[str, bool] | None:
+    """Reviewed columns and whether each is read, or None when the snapshot was never taken."""
+    if cfg.ruta_revisadas is None:
         return None
-    lineas = cfg.ruta_revisadas.read_text(encoding="utf-8").splitlines()
-    return {l.strip().lower() for l in lineas if l.strip() and not l.startswith("#")}
+    # A deleted list comes back from its copy: taking a new one would accept, unseen, whatever
+    # appeared since.
+    ruta = next((r for r in (cfg.ruta_revisadas, _copia(cfg.ruta_revisadas)) if r.exists()), None)
+    if ruta is None:
+        return None
+    lineas = ruta.read_text(encoding="utf-8").splitlines()
+    claves = {x.strip().lower() for x in lineas if x.strip() and not x.startswith("#")}
+    if _CABECERA in lineas:
+        return {c.removeprefix(_LEER): c.startswith(_LEER) for c in claves}
+    revisadas = {c.clave: False for c in columnas if c.clave_tabla in claves}
+    guardar_revisadas(cfg, revisadas)
+    return revisadas
 
 
-def guardar_revisadas(cfg: Config, tablas: set[str]) -> None:
-    cfg.ruta_revisadas.parent.mkdir(parents=True, exist_ok=True)
-    cfg.ruta_revisadas.write_text(
-        "# Tablas con códigos ya revisadas por CNr. Una por línea: base.esquema.tabla\n"
-        + "".join(f"{t}\n" for t in sorted(tablas)),
-        encoding="utf-8",
-    )
+def guardar_revisadas(cfg: Config, revisadas: dict[str, bool]) -> None:
+    ruta = cfg.ruta_revisadas
+    if ruta is None:
+        return
+    texto = (f"{_CABECERA}\n# base.esquema.tabla.columna; con «leer» delante, CNr la tiene en cuenta\n"
+             + "".join(f"{_LEER if leer else ''}{c}\n" for c, leer in sorted(revisadas.items())))
+    try:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        for destino in (_copia(ruta), ruta):
+            escribir(destino, texto)
+    except OSError as exc:
+        raise RuntimeError(f"No se puede guardar la lista de columnas revisadas en {ruta}: {exc}") from exc
 
 
-def tablas_nuevas(columnas: list[str], cfg: Config) -> list[str]:
-    """Code tables that appeared since the snapshot. The first run takes the snapshot."""
-    actuales = tablas_con_codigos(columnas, cfg)
-    revisadas = leer_revisadas(cfg)
-    if revisadas is None:
-        guardar_revisadas(cfg, actuales)
-        return []
-    return sorted(actuales - revisadas)
+def columnas_nuevas(columnas: list[Columna], cfg: Config) -> tuple[list[Columna], list[Columna]]:
+    """(columns to read besides the sources, those of them nobody has reviewed).
 
-
-def _es_codigo(columna: str, cfg: Config) -> bool:
-    nombre = columna.lower().rsplit(".", 1)[-1]
-    return any(fnmatch.fnmatch(nombre, p) for p in cfg.patrones_columna)
-
-
-def fuentes_nuevas(columnas: list[str], cfg: Config) -> list[Fuente]:
-    """Silently treat code columns of tables added after the snapshot as extra sources.
-
-    Over-excluding only hides a free code; missing a table could hand out a taken one.
+    The first run takes the snapshot. An unreviewed column is read: over-excluding only hides a
+    free code, while missing a column could hand out a taken one.
     """
-    nuevas = set(tablas_nuevas(columnas, cfg))
-    fuentes = []
-    for c in columnas:
-        if _tabla(c) in nuevas and _es_codigo(c, cfg) and c.lower() not in cfg.ignorar:
-            base, esquema, tabla, columna = c.split(".")
-            fuentes.append(Fuente(base, tabla, columna, "cn6", esquema))
-    return fuentes
+    actuales = columnas_con_codigos(columnas, cfg)
+    revisadas = leer_revisadas(cfg, actuales)
+    if revisadas is None:
+        guardar_revisadas(cfg, {c.clave: False for c in actuales})
+        return [], []
+    return ([c for c in actuales if revisadas.get(c.clave, True)],
+            [c for c in actuales if c.clave not in revisadas])
 
 
-def leer_columnas(conn, cfg: Config) -> list[str]:
+def leer_columnas(conn, cfg: Config) -> list[Columna]:
     cur = conn.cursor()
-    columnas: list[str] = []
+    columnas: list[Columna] = []
     marcadores = ",".join("?" * len(TIPOS_CODIGO))
     for base in cfg.bases_descubrir:
-        cur.execute(
-            f"SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM [{base}].INFORMATION_SCHEMA.COLUMNS "
-            f"WHERE DATA_TYPE IN ({marcadores})",
-            *TIPOS_CODIGO,
-        )
-        columnas += [f"{base}.{s}.{t}.{c}" for s, t, c in cur.fetchall()]
+        try:
+            cur.execute(
+                "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME "
+                f"FROM {citar(base)}.INFORMATION_SCHEMA.COLUMNS WHERE DATA_TYPE IN ({marcadores})",
+                *TIPOS_CODIGO,
+            )
+        except Exception as exc:
+            raise RuntimeError(_no_leida(f"la base {base}", base, exc)) from exc
+        columnas += [Columna(base, s, t, c) for s, t, c in cur.fetchall()]
     return columnas
 
 
 def descubrir(conn, cfg: Config) -> list[str]:
-    """Code tables that appeared after the snapshot (e.g. a new external base after an update)."""
-    return tablas_nuevas(leer_columnas(conn, cfg), cfg)
+    """Code columns that appeared after the snapshot (e.g. a new external base after an update)."""
+    return [c.clave for c in columnas_nuevas(leer_columnas(conn, cfg), cfg)[1]]
 
 
-def aceptar_nuevas(conn, cfg: Config) -> None:
-    """Mark every current code table as reviewed."""
-    guardar_revisadas(cfg, tablas_con_codigos(leer_columnas(conn, cfg), cfg))
+def marcar_revisadas(cfg: Config, claves: list[str], leer: bool = False) -> None:
+    """Mark columns reported by `buscar` or `descubrir` as reviewed; `leer` keeps reading them."""
+    guardar_revisadas(cfg, (leer_revisadas(cfg, []) or {}) | {c: leer for c in claves})

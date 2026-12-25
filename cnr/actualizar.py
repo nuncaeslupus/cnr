@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -85,10 +86,23 @@ def descargar(nueva: Novedad) -> Path:
     return ruta
 
 
+def orden_instalar(ruta: Path, programa: str) -> str:
+    """The cmd.exe line that updates once CNr has closed.
+
+    It outlives CNr: it waits for the installer, opens CNr again if that failed (for example, the
+    user said no to the Windows prompt; a finished installer already reopens it) and deletes the
+    download.
+    """
+    return (f'cmd.exe /d /s /c "start "" /wait "{ruta}" /SILENT /CLOSEAPPLICATIONS /SP- /NOCANCEL'
+            f' || start "" "{programa}" & rd /s /q "{ruta.parent}""')
+
+
 def instalar(ruta: Path) -> None:
-    """Start the installer silently; it closes CNr, upgrades in place and reopens it."""
-    subprocess.Popen([str(ruta), "/SILENT", "/CLOSEAPPLICATIONS", "/SP-", "/NOCANCEL"],
-                     close_fds=True)
+    """Start the installer silently; it upgrades in place and reopens CNr."""
+    # A PyInstaller program opened from another copy of itself needs this to start clean.
+    entorno = os.environ | {"PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    subprocess.Popen(orden_instalar(ruta, sys.executable), env=entorno, cwd=tempfile.gettempdir(),
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
 
 
 def disponible() -> bool:
