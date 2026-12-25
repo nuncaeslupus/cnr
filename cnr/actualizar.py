@@ -1,4 +1,4 @@
-"""Self-update from the project's GitHub Releases: check, download, verify the SHA-256, run."""
+"""Self-update from the project's GitHub Releases: check, download, verify signature and hash, run."""
 
 import hashlib
 import json
@@ -14,6 +14,9 @@ from pathlib import Path
 # The project's own release feed: the same for every pharmacy, so a constant is safe.
 URL_ULTIMA = "https://api.github.com/repos/nuncaeslupus/cnr/releases/latest"
 INSTALADOR = re.compile(r"^CNr-instalador-(\d+(?:\.\d+)*)\.exe$")
+# RSA public key (modulus in hex, exponent 65537) of the maintainer, who alone holds the private
+# one. It signs each installer's hash file. Empty: no update is accepted, and none can be published.
+CLAVE_PUBLICA = ""
 ESPERA = 5  # seconds; a slow network must never hold the window
 
 
@@ -24,6 +27,7 @@ class Novedad:
     url: str
     tamano: int
     url_hash: str
+    url_firma: str
 
 
 def version(texto: str) -> tuple[int, ...]:
@@ -39,9 +43,14 @@ def novedad(datos: dict, actual: str) -> Novedad | None:
         return None
     activos = {a.get("name"): a for a in datos.get("assets", [])}
     for nombre, activo in activos.items():
-        if nombre and INSTALADOR.match(nombre) and f"{nombre}.sha256" in activos:
-            return Novedad(etiqueta.lstrip("vV"), nombre, activo["browser_download_url"],
-                           int(activo["size"]), activos[f"{nombre}.sha256"]["browser_download_url"])
+        m = INSTALADOR.match(nombre or "")
+        # The signed name carries the version: an old installer cannot pass for a new release.
+        if not m or version(m.group(1)) != version(etiqueta):
+            continue
+        hash_, firma = activos.get(f"{nombre}.sha256"), activos.get(f"{nombre}.sha256.firma")
+        if hash_ and firma:
+            return Novedad(etiqueta.lstrip("vV"), nombre, activo["browser_download_url"], int(activo["size"]),
+                           hash_["browser_download_url"], firma["browser_download_url"])
     return None
 
 
@@ -58,6 +67,21 @@ def buscar(actual: str) -> Novedad | None:
         return novedad(json.loads(_leer(URL_ULTIMA)), actual)
     except Exception:
         return None
+
+
+def firma_valida(datos: bytes, firma: bytes, clave: str) -> bool:
+    """Whether `firma` is the RSA PKCS#1 v1.5 SHA-256 signature of `datos` (openssl dgst -sign)."""
+    if not clave:
+        return False
+    n = int(clave, 16)
+    largo = (n.bit_length() + 7) // 8
+    s = int.from_bytes(firma, "big")
+    if len(firma) != largo or s >= n:
+        return False
+    # The whole block is rebuilt and compared, never parsed.
+    resumen = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(datos).digest()
+    bloque = b"\x00\x01" + b"\xff" * (largo - len(resumen) - 3) + b"\x00" + resumen
+    return pow(s, 65537, n).to_bytes(largo, "big") == bloque
 
 
 def hash_esperado(texto: str, nombre: str) -> str:
@@ -78,7 +102,10 @@ def verificar(datos: bytes, nueva: Novedad, esperado: str) -> None:
 
 def descargar(nueva: Novedad) -> Path:
     """Download and verify the installer into a fresh temporary folder."""
-    esperado = hash_esperado(_leer(nueva.url_hash, 4096).decode("ascii", "replace"), nueva.nombre)
+    lista = _leer(nueva.url_hash, 4096)
+    if not firma_valida(lista, _leer(nueva.url_firma, 4096), CLAVE_PUBLICA):
+        raise ValueError("La actualización no lleva la firma del autor de CNr.")
+    esperado = hash_esperado(lista.decode("ascii", "replace"), nueva.nombre)
     datos = _leer(nueva.url, nueva.tamano)
     verificar(datos, nueva, esperado)
     ruta = Path(tempfile.mkdtemp(prefix="cnr-")) / nueva.nombre

@@ -81,6 +81,7 @@ jobs:
     needs: [test, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    environment: publicar  # holds the signing key; its reviewer approves each release
     permissions:
       contents: write
       id-token: write
@@ -101,16 +102,32 @@ jobs:
       - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
         with:
           subject-path: dist/CNr-instalador-*.exe
+      - name: Sign
+        env:
+          CLAVE: ${{ secrets.CNR_CLAVE_FIRMA }}
+        run: |
+          [ -n "$CLAVE" ] || { echo "::error::Falta el secreto CNR_CLAVE_FIRMA (vea el README)."; exit 1; }
+          setup="CNr-instalador-${GITHUB_REF_NAME#v}.exe"
+          # The updater checks the signature of this file, and the download against the hash in it.
+          (cd dist && sha256sum "$setup" > "$setup.sha256")
+          openssl dgst -sha256 -sign <(printf '%s\n' "$CLAVE") -out "dist/$setup.sha256.firma" "dist/$setup.sha256"
+          # With the program's own check and key: installed copies must accept what is published.
+          python3 - "dist/$setup.sha256" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, ".")
+          from cnr.actualizar import CLAVE_PUBLICA, firma_valida
+          datos, firma = Path(sys.argv[1]).read_bytes(), Path(sys.argv[1] + ".firma").read_bytes()
+          sys.exit(None if firma_valida(datos, firma, CLAVE_PUBLICA) else "La firma no vale para CLAVE_PUBLICA.")
+          PY
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
           setup="CNr-instalador-${GITHUB_REF_NAME#v}.exe"
-          # The updater checks the download against this hash before running it.
-          sha256sum "$setup" > "$setup.sha256"
           # A fixed-name copy, so .../releases/latest/download/CNr-instalador.exe is a stable link.
           # The updater ignores it: it only takes the versioned installer and its hash.
           cp "$setup" CNr-instalador.exe
-          gh release create "$GITHUB_REF_NAME" "$setup" "$setup.sha256" CNr-instalador.exe \
+          gh release create "$GITHUB_REF_NAME" "$setup" "$setup.sha256" "$setup.sha256.firma" CNr-instalador.exe \
             --repo "$GITHUB_REPOSITORY" --title "CNr ${GITHUB_REF_NAME#v}" --generate-notes
