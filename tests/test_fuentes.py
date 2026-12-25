@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from cnr.bd import fuentes_nuevas, tablas_nuevas
-from cnr.fuentes import Config, Fuente, cargar, guardar_conexion
+from cnr.bd import Columna, columnas_nuevas, marcar_revisadas
+from cnr.fuentes import FUENTES, Config, Fuente, cargar, guardar_conexion, leer_conexion
 
 EJEMPLO_VACIO = Path(__file__).parent.parent / "config.ejemplo.toml"
 
@@ -22,7 +22,9 @@ def test_example_config_loads(EJEMPLO):
         cargar(EJEMPLO_VACIO)  # empty server/user: the window must ask for them
     cfg = cargar(EJEMPLO)
     assert cfg.usuario == "botica_ro"
-    assert {f.formato for f in cfg.fuentes} == {"cn6", "ean13"}
+    assert set(cfg.fuentes) == set(FUENTES)
+    assert cfg.bases_descubrir == ["Consejo", "Farmatic"]
+    assert (cfg.desde, cfg.hasta, cfg.cantidad) == (1, 99_999, 20)
 
 
 def test_missing_user_fails_loudly(tmp_path):
@@ -33,27 +35,79 @@ def test_missing_user_fails_loudly(tmp_path):
         cargar(ruta)
 
 
-@pytest.mark.parametrize("malo", ["Articu]; DROP TABLE x--", "a.b", "1abc"])
+def test_config_of_an_older_version_gets_the_sources_of_this_one(tmp_path):
+    ruta = tmp_path / "c.toml"
+    ruta.write_text("""[conexion]
+servidor = "x"
+usuario = "y"
+[[fuentes]]
+base = "Farmatic"
+tabla = "Sinonimo"
+columna = "Sinonimo"
+formato = "ean13"
+[[fuentes]]
+base = "Otra"
+tabla = "T"
+columna = "C"
+[descubrir]
+bases = ["Farmatic"]
+columnas = ["*raro*"]
+""", encoding="utf-8")
+    cfg = cargar(ruta)
+    assert set(cfg.fuentes) == {*FUENTES, Fuente("Otra", "T", "C")} and len(cfg.fuentes) == 7
+    assert cfg.bases_descubrir == ["Consejo", "Farmatic", "Otra"]
+    assert "*raro*" in cfg.patrones_columna and "*ean*" in cfg.patrones_columna
+
+
+@pytest.mark.parametrize("ignorar, quedan", [("consejo", 5), ("Farmatic.dbo.Impor", 5),
+                                             ("farmatic.dbo.articu.idarticu", 5)])
+def test_a_default_source_can_be_ignored(EJEMPLO, ignorar, quedan):
+    with EJEMPLO.open("a", encoding="utf-8") as f:
+        f.write(f'[descubrir]\nignorar = ["{ignorar}"]\n')
+    cfg = cargar(EJEMPLO)
+    assert len(cfg.fuentes) == quedan
+    assert ("Consejo" in cfg.bases_descubrir) == (ignorar != "consejo")
+
+
+@pytest.mark.parametrize("extra, mensaje", [
+    ("[busqueda]\ncantidad = 0", "cantidad"),
+    ("[busqueda]\nhasta = 1000000", "rango"),
+    ("[busqueda]\ndesde = 9\nhasta = 3", "rango"),
+    ('[busqueda]\ndesde = "1"', "enteros"),
+    ("[busqueda]\ncantidad = 2.5", "enteros"),
+    ('[[fuentes]]\nbase = "a"\ntabla = "b"\ncolumna = "c"\ncolor = "d"', "color"),
+    ('[[fuentes]]\nbase = "a"', "columna, tabla"),
+    ('[descubrir]\nignorar = "x"', "ignorar"),
+    ("esto no es toml", "tiene un error"),
+])
+def test_wrong_config_says_what_is_wrong(EJEMPLO, extra, mensaje):
+    with EJEMPLO.open("a", encoding="utf-8") as f:
+        f.write(extra + "\n")
+    with pytest.raises(ValueError, match=mensaje):
+        cargar(EJEMPLO)
+
+
+@pytest.mark.parametrize("malo", ["", "x" * 129, 3])
 def test_identifiers_are_validated(malo):
     with pytest.raises(ValueError):
         Fuente("Farmatic", malo, "IdArticu")
 
 
+def test_odd_identifiers_are_quoted():
+    sql = Fuente("Farmatic", "Articu]; DROP TABLE x--", "Código-Old").sql()
+    assert "[Articu]]; DROP TABLE x--]" in sql and "[Código-Old]" in sql
+
+
 def test_sql_is_select_only_and_parameterised():
-    for formato in ("cn6", "cn7", "ean13"):
-        sql = Fuente("Consejo", "Tabla", "Col", formato).sql()
-        assert sql.startswith("SELECT DISTINCT ") and sql.count("?") == 2
-        assert "[Consejo].[dbo].[Tabla]" in sql
-        assert "TRY_CONVERT" not in sql  # Farmatic runs at compatibility level 100
-        assert "NOT LIKE '%[^0-9]%'" in sql
-        for palabra in ("INSERT", "UPDATE", "DELETE", "EXEC", "DROP"):
-            assert palabra not in sql.upper()
+    sql = Fuente("Consejo", "Tabla", "Col").sql()
+    assert sql.startswith("SELECT DISTINCT ") and sql.count("?") == 2
+    assert "[Consejo].[dbo].[Tabla]" in sql
+    assert "TRY_CONVERT" not in sql  # Farmatic runs at compatibility level 100
+    for palabra in ("INSERT", "UPDATE", "DELETE", "EXEC", "DROP"):
+        assert palabra not in sql.upper()
 
 
-def test_ean_source_extracts_cn_from_847000_barcodes():
-    assert "LIKE '847000_______'" in Fuente("F", "Sinonimo", "Sinonimo", "ean13").sql()
-
-
+# --- reviewed columns -------------------------------------------------------------
 def _cfg(tmp_path):
     return Config(
         servidor="x",
@@ -64,33 +118,82 @@ def _cfg(tmp_path):
     )
 
 
+def _col(tabla, columna):
+    return Columna("Farmatic", "dbo", tabla, columna)
+
+
 ANTES = [
-    "Farmatic.dbo.Articu.IdArticu",   # configured source
-    "Farmatic.dbo.Venta.CodigoCaja",  # ignored
-    "Farmatic.dbo.Venta.Importe",     # not code-like
-    "Farmatic.dbo.Impor.Codigo",      # code table present at the first run
+    _col("Articu", "IdArticu"),   # source
+    _col("Venta", "CodigoCaja"),  # ignored
+    _col("Venta", "Importe"),     # not code-like
+    _col("Impor", "Codigo"),      # code column present at the first run
 ]
+NUEVA = _col("Base.Ext-Nueva", "Codigo-Old")
+OTRA = _col("Impor", "CodigoNuevo")  # a new column in an old table
 
 
 def test_first_run_takes_snapshot_and_warns_nothing(tmp_path):
     cfg = _cfg(tmp_path)
-    assert tablas_nuevas(ANTES, cfg) == []
-    assert "farmatic.dbo.impor" in cfg.ruta_revisadas.read_text(encoding="utf-8")
+    assert columnas_nuevas(ANTES, cfg) == ([], [])
+    assert "farmatic.dbo.impor.codigo\n" in cfg.ruta_revisadas.read_text(encoding="utf-8")
 
 
-def test_new_code_table_after_snapshot_is_reported(tmp_path):
+def test_new_code_columns_are_read_and_reported(tmp_path):
     cfg = _cfg(tmp_path)
-    tablas_nuevas(ANTES, cfg)
-    despues = ANTES + ["Farmatic.dbo.BaseExtNueva.Codigo", "Farmatic.dbo.Otra.Importe"]
-    assert tablas_nuevas(despues, cfg) == ["farmatic.dbo.baseextnueva"]
+    columnas_nuevas(ANTES, cfg)
+    despues = [*ANTES, NUEVA, _col("Otra", "Importe"), OTRA]
+    assert columnas_nuevas(despues, cfg) == ([NUEVA, OTRA], [NUEVA, OTRA])
 
 
-def test_new_table_code_columns_become_sources_silently(tmp_path):
+def test_reviewing_stops_the_warning_and_reads_only_what_holds_codes(tmp_path):
     cfg = _cfg(tmp_path)
-    tablas_nuevas(ANTES, cfg)
-    despues = ANTES + ["Farmatic.dbo.BaseExtNueva.Codigo", "Farmatic.dbo.BaseExtNueva.Importe"]
-    extra = fuentes_nuevas(despues, cfg)
-    assert [f.clave for f in extra] == ["farmatic.dbo.baseextnueva.codigo"]
+    columnas_nuevas(ANTES, cfg)
+    marcar_revisadas(cfg, [NUEVA.clave], leer=True)
+    marcar_revisadas(cfg, [OTRA.clave])
+    assert columnas_nuevas([*ANTES, NUEVA, OTRA], cfg) == ([NUEVA], [])
+
+
+def test_a_deleted_snapshot_is_not_taken_again(tmp_path):
+    cfg = _cfg(tmp_path)
+    columnas_nuevas(ANTES, cfg)
+    cfg.ruta_revisadas.unlink()
+    assert columnas_nuevas([*ANTES, NUEVA], cfg) == ([NUEVA], [NUEVA])
+
+
+def test_the_table_list_of_an_older_version_becomes_a_column_list(tmp_path):
+    cfg = _cfg(tmp_path)
+    cfg.ruta_revisadas.write_text(
+        "# Tablas con códigos ya revisadas por CNr. Una por línea: base.esquema.tabla\n"
+        "farmatic.dbo.impor\n", encoding="utf-8")
+    assert columnas_nuevas([*ANTES, NUEVA], cfg) == ([NUEVA], [NUEVA])
+    assert columnas_nuevas([*ANTES, OTRA], cfg) == ([OTRA], [OTRA])
+
+
+# --- editing config.toml ----------------------------------------------------------
+@pytest.mark.parametrize("texto", [
+    "[conexion]   # la de la farmacia\n",                       # keys missing, odd header
+    "[otra]\nservidor = 'no tocar'\n",                         # no section, same key elsewhere
+    "[otra]\nservidor = 'no tocar'\n[conexion]\nusuario = ''\n[busqueda]\ndesde = 5\n",
+    "\ufeff[conexion]\nservidor = \"a\"  # nota\n",            # BOM from Notepad
+])
+def test_saving_connection_touches_only_its_section(tmp_path, texto):
+    ruta = tmp_path / "c.toml"
+    ruta.write_text(texto, encoding="utf-8")
+    guardar_conexion(ruta, "SRV\\X", "lector")
+    assert leer_conexion(ruta) == {"servidor": "SRV\\X", "usuario": "lector"}
+    nuevo = ruta.read_text(encoding="utf-8")
+    for resto in ("no tocar", "desde = 5", "# nota", "# la de la farmacia"):
+        assert (resto in nuevo) == (resto in texto)
+    assert [f.name for f in tmp_path.iterdir()] == ["c.toml"]
+
+
+def test_a_config_that_cannot_be_edited_is_left_as_it_was(tmp_path):
+    ruta = tmp_path / "c.toml"
+    texto = "[conexion]\nservidor = 5\n"
+    ruta.write_text(texto, encoding="utf-8")
+    with pytest.raises(ValueError, match="a mano"):
+        guardar_conexion(ruta, "SRV", "lector")
+    assert ruta.read_text(encoding="utf-8") == texto
 
 
 def test_saving_connection_keeps_the_rest_of_the_config(tmp_path, EJEMPLO):
@@ -98,7 +201,7 @@ def test_saving_connection_keeps_the_rest_of_the_config(tmp_path, EJEMPLO):
     ruta.write_text(EJEMPLO.read_text(encoding="utf-8"), encoding="utf-8")
     guardar_conexion(ruta, "SERVIDOR\\FARMATIC", "botica_ro")
     cfg = cargar(ruta)
-    assert cfg.servidor == "SERVIDOR\\FARMATIC" and len(cfg.fuentes) == 7
+    assert cfg.servidor == "SERVIDOR\\FARMATIC" and len(cfg.fuentes) == 6
 
 
 def test_any_login_can_be_saved(tmp_path, EJEMPLO):
@@ -129,20 +232,6 @@ def test_reset_empties_server_and_user_only(tmp_path, EJEMPLO):
         cargar(ruta)
     assert texto.replace("servidor = ''", "").count("[[fuentes]]") == EJEMPLO.read_text(
         encoding="utf-8").count("[[fuentes]]")
-
-
-def test_login_from_connection_string():
-    from cnr.bd import login_de_valores
-
-    valores = {"ServerName": r"\\SRV", "Cadena": "Provider=SQLOLEDB;Data Source=SRV;User ID=sa;Password=x;y"}
-    assert login_de_valores(valores) == ("sa", "x")
-
-
-def test_login_from_separate_values():
-    from cnr.bd import login_de_valores
-
-    assert login_de_valores({"ServerName": "SRV", "UserName": "sa", "Password": ""}) == ("sa", "")
-    assert login_de_valores({"ServerName": "SRV"}) is None
 
 
 def test_clearing_stops_detection_and_saving_restores_it(tmp_path, EJEMPLO):

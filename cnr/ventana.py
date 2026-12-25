@@ -1,21 +1,31 @@
 """Small Tk window: shows the lowest free code, copies it, generates another."""
 
 import os
+import queue
 import shutil
 import sys
 import threading
-import tomllib
+import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
 from tkinter import messagebox, ttk
 
 from . import __version__, actualizar, bd
-from .fuentes import (borrar_conexion, cargar, detectar_con_farmatic, guardar_conexion,
-                      marcar_detectar)
+from .fuentes import (
+    Config,
+    borrar_conexion,
+    cargar,
+    detectar_con_farmatic,
+    guardar_conexion,
+    leer_conexion,
+    marcar_detectar,
+)
 
 URL_PROYECTO = "https://github.com/nuncaeslupus/cnr"
 VACIO = ""
+# Seconds a list of free codes is trusted; later, the code is searched again before use.
+CADUCIDAD = 120
 # Shown (as dots) in the password field when one is already available; never a real password.
 RELLENO = "\u2063" * 8
 FUENTE = "Segoe UI"
@@ -61,7 +71,7 @@ def _mezcla(a: str, b: str, t: float) -> str:
     """Colour between a and b (#rrggbb) at fraction t."""
     ca = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
     cb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(ca, cb))
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(ca, cb, strict=True))
 
 
 class Pulso(tk.Label):
@@ -114,11 +124,15 @@ class Ventana(tk.Frame):
         raiz.resizable(False, False)
         raiz.config(bg=BLANCO)
         icono = _recurso("cnr.ico") or _recurso("instalador", "cnr.ico")
-        if icono:
+        if icono and sys.platform == "win32":
             raiz.iconbitmap(default=str(icono))
         self.grid()
 
+        # Worker threads never touch Tk: they leave their result here for the main loop.
+        self.cola: queue.SimpleQueue = queue.SimpleQueue()
         self.libres: list[int] = []
+        self.leidos = 0.0  # when `libres` was read (time.monotonic)
+        self.sin_revisar: list[str] = []
         self.conn = None  # kept open between batches, so «Generar otro» never reconnects
         self.texto = tk.StringVar(value=VACIO)
         # A borderless read-only Entry: the code can also be selected and copied by hand.
@@ -148,11 +162,15 @@ class Ventana(tk.Frame):
         self.otro.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(16, 0))
         self.otro.bind("<Enter>", lambda _e: self._sobre(True))
         self.otro.bind("<Leave>", lambda _e: self._sobre(False))
+        # Shown only when Farmatic has new code columns that nobody has reviewed.
+        self.nuevas = tk.Label(self, text="", font=(FUENTE, 9, "underline"), fg="#8a5a00",
+                               bg=BLANCO, bd=0, cursor="hand2")
+        self.nuevas.bind("<Button-1>", lambda _e: self.revisar_nuevas())
         # Loading text laid over the code's place, so the window never changes size.
         self.carga = Pulso(self)
 
         menu = tk.Menu(raiz)
-        opciones = tk.Menu(menu, tearoff=0)
+        self.opciones = opciones = tk.Menu(menu, tearoff=0)
         opciones.add_command(label="Conexión…", command=self.conexion)
         self.buscar_novedades = tk.BooleanVar(value=not self._marca_sin_novedades().exists())
         if actualizar.disponible():
@@ -168,6 +186,7 @@ class Ventana(tk.Frame):
         raiz.config(menu=menu)
         raiz.bind("<Return>", lambda _e: self.copiar())
 
+        self._sondear()
         raiz.after(100, self._arrancar)
         raiz.after(1500, self._comprobar_novedades)
 
@@ -175,17 +194,36 @@ class Ventana(tk.Frame):
         if str(self.otro["state"]) != "disabled":
             self.otro.config(bg=VERDE_OSCURO if dentro else VERDE)
 
-    def _conexion_completa(self) -> bool:
-        if not self.ruta_config.exists():
-            return False
+    def _sondear(self) -> None:
+        """Run what the worker threads left in the queue."""
+        self.raiz.after(50, self._sondear)  # first: a message box below must not stop the queue
+        while True:
+            try:
+                tarea = self.cola.get_nowait()
+            except queue.Empty:
+                return
+            tarea()
+
+    def _config_ilegible(self) -> bool:
+        """Say what is wrong with config.toml if it cannot be read: the dialog cannot fix that."""
         try:
-            con = tomllib.loads(self.ruta_config.read_text(encoding="utf-8")).get("conexion", {})
-        except Exception:
+            leer_conexion(self.ruta_config)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("CNr", str(exc), parent=self.raiz)
+            return True
+        return False
+
+    def _conexion_completa(self) -> bool:
+        try:
+            con = leer_conexion(self.ruta_config)
+        except (OSError, ValueError):
             return False
         return bool(str(con.get("servidor", "")).strip() and str(con.get("usuario", "")).strip())
 
     def _arrancar(self) -> None:
         """Saved connection: use it. First run: try Farmatic's own, quietly. Otherwise ask."""
+        if self._config_ilegible():
+            return
         if self._conexion_completa():
             self.buscar()
         elif detectar_con_farmatic(self.ruta_config):
@@ -198,9 +236,9 @@ class Ventana(tk.Frame):
                         raise LookupError("Farmatic no está configurado en este PC.")
                     conn = bd.conectar(_config_con(self.ruta_config, servidor, login[0]))
                 except Exception:
-                    self.raiz.after(0, lambda: (self._ocupado(False), self.conexion()))
+                    self.cola.put(lambda: (self._ocupado(False), self.conexion()))
                     return
-                self.raiz.after(0, lambda: self._primera_vez(servidor, login[0], conn))
+                self.cola.put(lambda: self._primera_vez(servidor, login[0], conn))
 
             threading.Thread(target=trabajo, daemon=True).start()
         else:
@@ -219,9 +257,7 @@ class Ventana(tk.Frame):
 
     # --- search ---------------------------------------------------------------
     def _ocupado(self, si: bool) -> None:
-        estado = "disabled" if si else "normal"
-        self.copia.config(state=estado)
-        self.otro.config(state=estado, bg=VERDE_APAGADO if si else VERDE)
+        self._activar(not si)
         if si:
             self.texto.set(VACIO)
             self.carga.place(in_=self.campo, relx=1.0, rely=0.5, anchor="e")
@@ -229,7 +265,14 @@ class Ventana(tk.Frame):
         else:
             self.carga.stop()
             self.carga.place_forget()
-        self.raiz.config(cursor="watch" if si else "")
+
+    def _activar(self, si: bool) -> None:
+        """One worker at a time: nothing that starts another can be used until it ends."""
+        estado = "normal" if si else "disabled"
+        self.copia.config(state=estado)
+        self.otro.config(state=estado, bg=VERDE if si else VERDE_APAGADO)
+        self.opciones.entryconfig("Conexión…", state=estado)
+        self.raiz.config(cursor="" if si else "watch")
 
     def cerrar_conexion(self) -> None:
         if self.conn is not None:
@@ -245,23 +288,24 @@ class Ventana(tk.Frame):
         self._ocupado(True)
 
         def trabajo() -> None:
-            nueva, conectado = conn, conn is not None
+            nueva, sin_conexion = conn, False
             try:
                 cfg = cargar(self.ruta_config)
                 if nueva is None:
+                    sin_conexion = True
                     nueva = bd.conectar(cfg)
-                    conectado = True
+                    sin_conexion = False
                 resultado, error = bd.buscar(nueva, cfg), None
             except Exception as exc:
                 resultado, error = None, exc
                 if nueva is not None:
                     nueva.close()
                     nueva = None
-            self.raiz.after(0, lambda: self._fin(resultado, error, nueva, not conectado))
+            self.cola.put(lambda: self._fin(resultado, error, nueva, sin_conexion))
 
         threading.Thread(target=trabajo, daemon=True).start()
 
-    def _fin(self, libres, error, conn=None, sin_conexion=False) -> None:
+    def _fin(self, resultado, error, conn=None, sin_conexion=False) -> None:
         self._ocupado(False)
         self.conn = conn
         if error is not None:
@@ -270,31 +314,42 @@ class Ventana(tk.Frame):
             if sin_conexion:  # could not even connect: the fix is in the connection
                 self.conexion()
             return
-        self.libres = libres
-        if not libres:
+        self._recibir(resultado)
+        if not self.libres:
             self.texto.set(VACIO)
             messagebox.showinfo("CNr", "No quedan códigos libres en el rango configurado.",
                                 parent=self.raiz)
             return
-        self.texto.set(f"{libres[0]:06d}")
+        self.texto.set(f"{self.libres[0]:06d}")
+
+    def _recibir(self, resultado: bd.Busqueda) -> None:
+        self.libres, self.sin_revisar = resultado
+        self.leidos = time.monotonic()
+        n = len(self.sin_revisar)
+        if n:
+            self.nuevas.config(text="Hay 1 columna nueva sin revisar" if n == 1
+                               else f"Hay {n} columnas nuevas sin revisar")
+            self.nuevas.grid(row=3, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        else:
+            self.nuevas.grid_remove()
+
+    def _caducado(self) -> bool:
+        return time.monotonic() - self.leidos > CADUCIDAD
 
     def siguiente(self) -> None:
         if not self._conexion_completa():
             self.conexion()
-        elif len(self.libres) > 1:
+        elif len(self.libres) > 1 and not self._caducado():
             self.libres.pop(0)
             self.texto.set(f"{self.libres[0]:06d}")
         elif self.libres:
-            self._mas(self.libres[0])
+            self._mas(self.libres[0], self._fin_mas)
         else:
             self.buscar()
 
-    def _mas(self, ultimo: int) -> None:
-        """Next batch after the last code shown, on the open connection: no «Conectando…»."""
-        for boton in (self.copia, self.otro):
-            boton.config(state="disabled")
-        self.otro.config(bg=VERDE_APAGADO)
-        self.raiz.config(cursor="watch")
+    def _mas(self, ultimo: int, fin) -> None:
+        """Codes after `ultimo`, on the open connection: no «Conectando…». `fin` gets the result."""
+        self._activar(False)
 
         def trabajo() -> None:
             conn = self.conn
@@ -315,26 +370,47 @@ class Ventana(tk.Frame):
                 error = None
             except Exception as exc:
                 resultado, error, conn = None, exc, None
-            self.raiz.after(0, lambda: self._fin_mas(resultado, error, conn))
+            self.cola.put(lambda: self._mas_listo(resultado, error, conn, fin))
 
         threading.Thread(target=trabajo, daemon=True).start()
 
-    def _fin_mas(self, libres, error, conn) -> None:
+    def _mas_listo(self, resultado, error, conn, fin) -> None:
         self.conn = conn
-        for boton in (self.copia, self.otro):
-            boton.config(state="normal")
-        self.otro.config(bg=VERDE)
-        self.raiz.config(cursor="")
+        self._activar(True)
         if error is not None:
             messagebox.showerror("CNr", str(error), parent=self.raiz)
-        elif not libres:
+        else:
+            fin(resultado)
+
+    def _fin_mas(self, resultado) -> None:
+        if not resultado.libres:
             messagebox.showinfo("CNr", "No quedan más códigos libres en el rango configurado.",
                                 parent=self.raiz)
         else:
-            self.libres = libres
-            self.texto.set(f"{libres[0]:06d}")
+            self._recibir(resultado)
+            self.texto.set(f"{self.libres[0]:06d}")
 
     def copiar(self) -> None:
+        if not self.libres or str(self.copia["state"]) == "disabled":
+            return
+        if self._caducado():  # someone may have used the code since it was read
+            mostrado = self.libres[0]
+            self._mas(mostrado - 1, lambda resultado: self._copiar_comprobado(mostrado, resultado))
+        else:
+            self._copiar()
+
+    def _copiar_comprobado(self, mostrado: int, resultado) -> None:
+        self._fin_mas(resultado)
+        if resultado.libres and resultado.libres[0] == mostrado:
+            self._copiar()
+        elif resultado.libres:
+            messagebox.showinfo("CNr", f"El código {mostrado:06d} ya está cogido. El siguiente libre "
+                                f"es {resultado.libres[0]:06d}: cópielo si le sirve.", parent=self.raiz)
+        else:
+            self.libres = []
+            self.texto.set(VACIO)
+
+    def _copiar(self) -> None:
         if self.libres:
             self.raiz.clipboard_clear()
             self.raiz.clipboard_append(f"{self.libres[0]:06d}")
@@ -342,9 +418,34 @@ class Ventana(tk.Frame):
             self.copia.config(text="✓")
             self.after(1000, lambda: self.copia.config(text="⧉"))
 
+    def revisar_nuevas(self) -> None:
+        """Ask what the new code columns hold; until answered, they count as taken codes."""
+        claves = self.sin_revisar[:10]  # the answer covers only the columns shown
+        if not claves or str(self.otro["state"]) == "disabled":
+            return
+        lista, resto = "\n".join(claves), len(self.sin_revisar) - len(claves)
+        if resto:
+            lista += f"\n\n(Hay {resto} más: CNr preguntará por ellas después.)"
+        leer = messagebox.askyesnocancel(
+            "CNr", f"Desde la última revisión han aparecido estas columnas:\n\n{lista}\n\n"
+            "¿Alguna guarda códigos de artículos?\n\n"
+            "Sí: CNr las seguirá teniendo en cuenta y no volverá a avisar.\n"
+            "No: CNr dejará de leerlas (por ejemplo, si son códigos de clientes).\n"
+            "Cancelar: decidir más tarde; mientras, se tienen en cuenta.",
+            default="cancel", parent=self.raiz)
+        if leer is None:
+            return
+        try:
+            bd.marcar_revisadas(cargar(self.ruta_config), claves, leer)
+        except Exception as exc:
+            messagebox.showerror("CNr", str(exc), parent=self.raiz)
+            return
+        self.buscar()
+
     # --- menus ----------------------------------------------------------------
     def conexion(self) -> None:
-        Conexion(self)
+        if not self._config_ilegible():
+            Conexion(self)
 
     # --- updates --------------------------------------------------------------
     def _marca_sin_novedades(self) -> Path:
@@ -372,10 +473,7 @@ class Ventana(tk.Frame):
         def trabajo() -> None:
             nueva = actualizar.buscar(__version__)
             if nueva:
-                try:
-                    self.raiz.after(0, lambda: self._hay_novedad(nueva))
-                except (RuntimeError, tk.TclError):
-                    pass
+                self.cola.put(lambda: self._hay_novedad(nueva))
 
         threading.Thread(target=trabajo, daemon=True).start()
 
@@ -397,7 +495,7 @@ class Ventana(tk.Frame):
                 ruta, error = actualizar.descargar(nueva), None
             except Exception as exc:
                 ruta, error = None, exc
-            self.raiz.after(0, lambda: self._instalar(ruta, error))
+            self.cola.put(lambda: self._instalar(ruta, error))
 
         threading.Thread(target=trabajo, daemon=True).start()
 
@@ -497,13 +595,8 @@ class Conexion(tk.Toplevel):
         self.resizable(False, False)
         self.transient(ventana.raiz)
 
-        servidor, usuario = "", ""
-        if ventana.ruta_config.exists():
-            try:  # raw read: a config without server or user does not load
-                con = tomllib.loads(ventana.ruta_config.read_text(encoding="utf-8")).get("conexion", {})
-                servidor, usuario = str(con.get("servidor", "")), str(con.get("usuario", ""))
-            except Exception:
-                pass
+        con = leer_conexion(ventana.ruta_config)  # raw: a config without server or user does not load
+        servidor, usuario = str(con.get("servidor", "")), str(con.get("usuario", ""))
 
         marco = ttk.Frame(self, padding=(24, 20, 24, 18))
         marco.grid()
@@ -528,7 +621,8 @@ class Conexion(tk.Toplevel):
 
         acciones = ttk.Frame(marco)
         acciones.grid(row=3, column=1, sticky="w", padx=(12, 0), pady=(6, 0))
-        ttk.Button(acciones, text="Detectar con Farmatic", command=self.detectar).grid(row=0, column=0)
+        self.boton_detectar = ttk.Button(acciones, text="Detectar con Farmatic", command=self.detectar)
+        self.boton_detectar.grid(row=0, column=0)
         ttk.Button(acciones, text="Borrar", command=self.borrar).grid(row=0, column=1, padx=(8, 0))
         self.estado = ttk.Label(marco, text="", foreground="#5f6562")
         self.estado.grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 0))
@@ -557,8 +651,20 @@ class Conexion(tk.Toplevel):
             self.clave.set(RELLENO)
 
     def detectar(self) -> None:
-        """Fill the three fields from Farmatic's own settings on this PC (a local read: instant)."""
-        servidor, login = bd.detectar_servidor(), bd.login_farmatic()
+        """Fill the three fields from Farmatic's own settings on this PC."""
+        self.boton_detectar.state(["disabled"])
+
+        def trabajo() -> None:  # looks the server's name up on the network: may take seconds
+            try:
+                servidor, login = bd.detectar_servidor(), bd.login_farmatic()
+            except Exception:
+                servidor = login = None
+            self.ventana.cola.put(lambda: self.winfo_exists() and self._detectado(servidor, login))
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def _detectado(self, servidor, login) -> None:
+        self.boton_detectar.state(["!disabled"])
         if not (servidor and login):
             messagebox.showinfo("CNr", "En este PC no hay una conexión de Farmatic que se pueda "
                                 "usar. Escriba el servidor, el usuario y la contraseña.", parent=self)
@@ -591,15 +697,15 @@ class Conexion(tk.Toplevel):
                 conn, error = bd.conectar(_config_con(ruta, servidor, usuario), escrita), None
             except Exception as exc:
                 conn, error = None, exc
-            try:
-                self.after(0, lambda: self._probada(servidor, usuario, escrita, conn, error))
-            except (RuntimeError, tk.TclError):  # dialog closed meanwhile
-                if conn is not None:
-                    conn.close()
+            self.ventana.cola.put(lambda: self._probada(servidor, usuario, escrita, conn, error))
 
         threading.Thread(target=trabajo, daemon=True).start()
 
     def _probada(self, servidor, usuario, escrita, conn, error) -> None:
+        if not self.winfo_exists():  # dialog closed meanwhile
+            if conn is not None:
+                conn.close()
+            return
         self.config(cursor="")
         self.boton_guardar.state(["!disabled"])
         if error is not None:
@@ -626,10 +732,9 @@ class Conexion(tk.Toplevel):
         ruta = self.ventana.ruta_config
         try:
             if ruta.exists():
-                try:
-                    bd.borrar_clave(cargar(ruta))
-                except ValueError:  # already without server or user: nothing saved for it
-                    pass
+                con = leer_conexion(ruta)
+                if con.get("servidor") and con.get("usuario"):
+                    bd.borrar_clave(Config(servidor=str(con["servidor"]), usuario=str(con["usuario"])))
                 borrar_conexion(ruta)
             else:
                 _crear_config(ruta)
@@ -638,7 +743,7 @@ class Conexion(tk.Toplevel):
             messagebox.showerror("CNr", str(exc), parent=self)
             return
         self.ventana.cerrar_conexion()
-        self.ventana.libres = []
+        self.ventana._recibir(bd.Busqueda([], []))
         self.ventana.texto.set(VACIO)
         self.destroy()
 

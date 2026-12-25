@@ -37,25 +37,38 @@ En **Opciones › Conexión** nada se pone en marcha solo:
 - **Borrar** olvida el servidor, el usuario y la contraseña guardada, y CNr se queda sin
   conexión (no la vuelve a detectar sola) hasta que se configure de nuevo.
 
+La contraseña de Farmatic solo se usa con el servidor que Farmatic usa en ese PC; para otro
+servidor hay que escribirla. La conexión va cifrada, pero por defecto no comprueba el
+certificado (`confiar_certificado`), porque el SQL Server de una farmacia suele tener uno
+autofirmado. Si el suyo tiene un certificado válido, póngalo en `false`.
+
 ## Actualizaciones
 
 Al abrirse, CNr pregunta a GitHub si hay una versión nueva; es la única conexión a internet
 que hace, y solo envía esa consulta. Si la hay, aparece una flecha ⬆ junto al código: al
 pulsarla pide confirmación, descarga el instalador, comprueba su huella SHA-256 con la que
-se publicó junto a él, lo instala y vuelve a abrir CNr. Sin red no pasa nada. Se desactiva
+se publicó junto a él, lo instala y vuelve a abrir CNr (también si se cancela el permiso de Windows). Sin red no pasa nada. Se desactiva
 en **Opciones › Buscar actualizaciones**.
 
 ## Qué comprueba
 
-Un código está libre si no aparece en ninguna de las `[[fuentes]]` de `config.toml`. Por
-defecto son `Articu`, `Impor` (bases externas), `Sinonimo` (también como EAN 847000…),
-`ArticuMonoDosis` y el catálogo del Consejo. Solo busca dentro del rango `[busqueda]`
-(por defecto 1-99999, el de los códigos internos).
+Un código está libre si no aparece en ninguna de las tablas donde Farmatic guarda códigos:
+`Articu`, `Impor` (bases externas), `Sinonimo`,
+`ArticuMonoDosis`, `GS1Registro` y el catálogo del Consejo. La lista va dentro del programa,
+así que se corrige con las actualizaciones. En cada columna reconoce el código con 6 cifras,
+con 7 (con dígito de control) y como EAN 847000…
 
-**Tablas nuevas.** La primera vez, CNr guarda una lista de las tablas que tienen columnas
-con aspecto de código (`tablas-revisadas.txt`, junto a `config.toml`). Si después aparece
-una tabla nueva, por ejemplo una base externa tras una actualización de Farmatic, sus
-columnas de código se tienen en cuenta solas.
+En `config.toml` se puede cambiar el rango (`[busqueda]`, por defecto 1-99999, el de los códigos
+internos), añadir tablas (`[[fuentes]]`) o dejar de leer alguna (`ignorar`).
+
+**Columnas nuevas.** La primera vez, CNr da por revisadas las columnas con aspecto de código que
+ya existen y guarda la lista (`tablas-revisadas.txt`, junto a `config.toml`, con una copia
+`.bak`). Si después aparece otra, por ejemplo una base externa tras una actualización de
+Farmatic, CNr la tiene en cuenta sola y lo avisa en la ventana. Al pulsar el aviso pregunta si
+guarda códigos de artículos, para seguir leyéndola o no.
+
+**Lecturas sin bloqueo.** CNr lee con `NOLOCK` para no frenar nunca a Farmatic. A cambio, un
+artículo que se esté guardando en ese mismo instante puede no verse.
 
 **Dígito de control.** El séptimo dígito del código nacional es el dígito de control del
 EAN-13 `847000` + código. CNr lo calcula así y las pruebas lo comprueban con todos los
@@ -65,8 +78,8 @@ códigos posibles.
 
 ```
 python -m cnr buscar          # lista de códigos libres
-python -m cnr descubrir       # tablas nuevas con códigos (sale con 1 si hay)
-python -m cnr descubrir --aceptar
+python -m cnr descubrir       # columnas nuevas con códigos (sale con 1 si hay)
+python -m cnr descubrir --aceptar   # las da por revisadas y deja de leerlas
 python -m cnr guardar-clave
 python -m cnr farmatic        # qué valores de conexión de Farmatic ve (solo nombres, nunca la contraseña)
 ```
@@ -77,13 +90,19 @@ Requiere Python 3.11 o posterior.
 
 ```
 pip install -e ".[dev]"
-pytest
+pytest                        # las de la ventana necesitan pantalla (en Linux, xvfb-run)
+ruff check
 instalador\construir.ps1      # en Windows: exe y, si está Inno Setup, el instalador
 ```
 
 **Publicar una versión.** Se sube `__version__` en `cnr/__init__.py`, se fusiona y se crea
-la etiqueta `v<versión>` en ese commit. GitHub Actions ejecuta las pruebas, construye el
-instalador y lo publica en *Releases*.
+la etiqueta `v<versión>` en ese commit de `main`. GitHub Actions ejecuta las pruebas, construye
+el instalador y lo publica en *Releases* con un certificado de procedencia, que se comprueba con
+`gh attestation verify CNr-instalador-<versión>.exe --repo nuncaeslupus/cnr`.
+
+**Dependencias del instalador.** Están fijadas en `instalador/requirements.txt`. Tras cambiar
+`pyproject.toml`: `uv pip compile pyproject.toml --extra dev --universal --python-version 3.12
+--generate-hashes -o instalador/requirements.txt`.
 
 ## Historia
 

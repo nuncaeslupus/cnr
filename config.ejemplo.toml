@@ -1,5 +1,5 @@
-# Configuración de CNr. Copie este fichero a C:\ProgramData\CNr\config.toml y adáptelo.
-# Nada de lo que hay aquí es propio de una farmacia concreta salvo [conexion].
+# Configuración de CNr (C:\ProgramData\CNr\config.toml). Solo hace falta [conexion], y la
+# rellena la propia ventana. Las tablas donde CNr busca códigos cogidos van dentro del programa.
 
 [conexion]
 servidor = ""                        # equipo\instancia del SQL Server de Farmatic
@@ -8,57 +8,20 @@ confiar_certificado = true           # SQL Server local con certificado autofirm
 # La contraseña no va aquí: se guarda con «cnr guardar-clave» o desde Opciones,
 # en el Administrador de credenciales de Windows.
 
-[busqueda]
-desde = 1          # rango de códigos internos donde buscar huecos
-hasta = 99999      # por debajo de 100000 no hay códigos nacionales reales
-cantidad = 20
+# Todo lo que sigue es opcional: quite la almohadilla (#) para cambiarlo.
 
-# Tablas donde un código ya está cogido. formato: cn6 (6 cifras), cn7 (6 cifras + dígito
-# de control) o ean13 (847000 + CN + dígito).
-[[fuentes]]
-base = "Farmatic"
-tabla = "Articu"
-columna = "IdArticu"
+# [busqueda]
+# desde = 1          # rango de códigos internos donde buscar huecos
+# hasta = 99999      # por debajo de 100000 no hay códigos nacionales reales
+# cantidad = 20
 
-[[fuentes]]
-base = "Farmatic"
-tabla = "Impor"
-columna = "Codigo"
+# [descubrir]
+# Lo que CNr no debe leer aunque parezca tener códigos: base, base.esquema.tabla o
+# base.esquema.tabla.columna.
+# ignorar = ["Farmatic.dbo.Tabla"]
 
-[[fuentes]]
-base = "Farmatic"
-tabla = "Sinonimo"
-columna = "Sinonimo"
-
-[[fuentes]]
-base = "Farmatic"
-tabla = "Sinonimo"
-columna = "Sinonimo"
-formato = "ean13"
-
-[[fuentes]]
-base = "Farmatic"
-tabla = "ArticuMonoDosis"
-columna = "IdElemAux"
-
-# Registro GS1 de códigos (Farmatic).
-[[fuentes]]
-base = "Farmatic"
-tabla = "GS1Registro"
-columna = "CN"
-
-# Catálogo del Consejo (BOT Plus): un CN que esté aquí es un producto real aunque la
-# farmacia aún no lo tenga. Las bases externas ya están en Farmatic.Impor.
-[[fuentes]]
-base = "Consejo"
-tabla = "ESPEPARA"
-columna = "CODIGO"
-
-[descubrir]
-# Bases donde buscar columnas con aspecto de código que nadie ha revisado.
-bases = ["Farmatic", "Consejo"]
-columnas = ["*codigo*", "*idarticu*", "*sinonimo*", "*nacional*", "cn", "*_cn", "cn_*", "*ean*"]
-# Fichero con la foto de tablas ya revisadas (relativo a este config).
-revisadas = "tablas-revisadas.txt"
-# Columnas o tablas que nunca hay que avisar (base.esquema.tabla[.columna]).
-ignorar = []
+# Otra tabla con códigos ya cogidos, además de las que trae CNr. Repita el bloque para cada una.
+# [[fuentes]]
+# base = "Farmatic"
+# tabla = "Tabla"
+# columna = "Columna"
