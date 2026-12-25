@@ -46,8 +46,8 @@ autofirmado. Si el suyo tiene un certificado válido, póngalo en `false`.
 
 Al abrirse, CNr pregunta a GitHub si hay una versión nueva; es la única conexión a internet
 que hace, y solo envía esa consulta. Si la hay, aparece una flecha ⬆ junto al código: al
-pulsarla pide confirmación, descarga el instalador, comprueba su huella SHA-256 con la que
-se publicó junto a él, lo instala y vuelve a abrir CNr (también si se cancela el permiso de Windows). Sin red no pasa nada. Se desactiva
+pulsarla pide confirmación, descarga el instalador, comprueba que lleva la firma del autor y
+que no ha cambiado, lo instala y vuelve a abrir CNr (también si se cancela el permiso de Windows). Sin red no pasa nada. Se desactiva
 en **Opciones › Buscar actualizaciones**.
 
 ## Qué comprueba
@@ -64,8 +64,9 @@ internos), añadir tablas (`[[fuentes]]`) o dejar de leer alguna (`ignorar`).
 **Columnas nuevas.** La primera vez, CNr da por revisadas las columnas con aspecto de código que
 ya existen y guarda la lista (`tablas-revisadas.txt`, junto a `config.toml`, con una copia
 `.bak`). Si después aparece otra, por ejemplo una base externa tras una actualización de
-Farmatic, CNr la tiene en cuenta sola y lo avisa en la ventana. Al pulsar el aviso pregunta si
-guarda códigos de artículos, para seguir leyéndola o no.
+Farmatic, CNr la tiene en cuenta sola y lo avisa en la ventana. No hay que hacer nada: al pulsar
+el aviso se ve la lista y el aviso desaparece. Si una de esas columnas no guarda códigos de
+artículos y oculta códigos libres, se puede añadir a `ignorar`.
 
 **Lecturas sin bloqueo.** CNr lee con `NOLOCK` para no frenar nunca a Farmatic. A cambio, un
 artículo que se esté guardando en ese mismo instante puede no verse.
@@ -99,6 +100,19 @@ instalador\construir.ps1      # en Windows: exe y, si está Inno Setup, el insta
 la etiqueta `v<versión>` en ese commit de `main`. GitHub Actions ejecuta las pruebas, construye
 el instalador y lo publica en *Releases* con un certificado de procedencia, que se comprueba con
 `gh attestation verify CNr-instalador-<versión>.exe --repo nuncaeslupus/cnr`.
+
+**Firma de las actualizaciones.** CNr solo instala una versión cuya huella esté firmada con la
+clave privada del autor; la pública va en `CLAVE_PUBLICA`, en `cnr/actualizar.py`. Sin clave no se
+puede publicar. Para crearla, una sola vez y fuera de la carpeta del repositorio:
+
+```
+openssl genrsa -out cnr-firma.pem 3072
+openssl rsa -in cnr-firma.pem -noout -modulus    # lo que sigue a «Modulus=» es CLAVE_PUBLICA
+```
+
+El contenido de `cnr-firma.pem` se guarda como secreto `CNR_CLAVE_FIRMA` en el entorno `publicar`
+del repositorio (*Settings › Environments*), con su autor como revisor obligatorio. Guarde también
+una copia fuera de GitHub: si se pierde, las copias instaladas no podrán actualizarse solas.
 
 **Dependencias del instalador.** Están fijadas en `instalador/requirements.txt`. Tras cambiar
 `pyproject.toml`: `uv pip compile pyproject.toml --extra dev --universal --python-version 3.12

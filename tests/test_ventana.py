@@ -44,7 +44,7 @@ def app(tmp_path, monkeypatch):
     class App:
         ruta = tmp_path / "config.toml"
         codigos, sin_revisar, avisos, busquedas = [1, 2, 3], [], [], 0
-        respuesta, error = None, None
+        error = None
         v = None
 
         def abrir(self):
@@ -85,8 +85,6 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(bd, "clave_guardada", lambda _cfg: None)
     for nombre in ("showerror", "showinfo"):
         monkeypatch.setattr(ventana.messagebox, nombre, lambda _t, texto, **_kw: a.avisos.append(texto))
-    monkeypatch.setattr(ventana.messagebox, "askyesnocancel",
-                        lambda _t, texto, **_kw: a.avisos.append(texto) or a.respuesta)
     yield a
     raiz.destroy()
 
@@ -122,23 +120,17 @@ def test_an_old_code_is_checked_before_copying(app):
     assert app.v.texto.get() == "000002" and app.copiado() == "000001"
 
 
-@pytest.mark.parametrize("respuesta", [True, False, None])
-def test_new_columns_are_shown_and_reviewed(app, monkeypatch, respuesta):
+def test_new_tables_need_no_decision(app, monkeypatch):
     marcadas = []
     monkeypatch.setattr(bd, "marcar_revisadas", lambda _cfg, claves, leer: marcadas.append((claves, leer)))
-    app.sin_revisar, app.respuesta = ["farmatic.dbo.x.codigo"], respuesta
+    app.sin_revisar = [f"b.dbo.t.codigo{i:02d}" for i in range(12)]
     app.abrir()
-    assert app.v.nuevas.winfo_manager() == "grid"
-    if respuesta is not None:
-        app.sin_revisar = []
+    assert app.v.nuevas.winfo_manager() == "grid" and app.v.texto.get() == "000001"
     app.v.revisar_nuevas()
-    assert "farmatic.dbo.x.codigo" in app.avisos[0]
-    if respuesta is None:
-        assert marcadas == []
-    else:
-        app.espera(lambda: app.v.texto.get())
-        assert marcadas == [(["farmatic.dbo.x.codigo"], respuesta)]
-        assert app.v.nuevas.winfo_manager() == ""
+    assert "No tiene que hacer nada" in app.avisos[0] and "2 más" in app.avisos[0]
+    assert "tablas-revisadas.txt" in app.avisos[0]
+    assert marcadas == [(app.sin_revisar, True)] and len(marcadas[0][0]) == 12  # still read, no longer announced
+    assert app.v.nuevas.winfo_manager() == "" and app.v.texto.get() == "000001"
 
 
 def test_a_config_that_does_not_parse_is_explained_and_kept(app):
@@ -187,15 +179,6 @@ def test_closing_the_dialog_while_it_connects_closes_the_connection(app, monkeyp
     dialogo.guardar()
     dialogo.destroy()
     app.espera(lambda: nueva.cerrada)
-
-
-def test_a_review_covers_only_the_columns_shown(app, monkeypatch):
-    marcadas = []
-    monkeypatch.setattr(bd, "marcar_revisadas", lambda _cfg, claves, leer: marcadas.extend(claves))
-    app.sin_revisar, app.respuesta = [f"b.dbo.t.codigo{i:02d}" for i in range(12)], False
-    app.abrir()
-    app.v.revisar_nuevas()
-    assert marcadas == app.sin_revisar[:10] and "Hay 2 más" in app.avisos[0]
 
 
 def test_the_connection_cannot_be_changed_during_a_search(app):

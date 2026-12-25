@@ -163,8 +163,9 @@ class Ventana(tk.Frame):
         self.otro.bind("<Enter>", lambda _e: self._sobre(True))
         self.otro.bind("<Leave>", lambda _e: self._sobre(False))
         # Shown only when Farmatic has new code columns that nobody has reviewed.
-        self.nuevas = tk.Label(self, text="", font=(FUENTE, 9, "underline"), fg="#8a5a00",
-                               bg=BLANCO, bd=0, cursor="hand2")
+        self.nuevas = tk.Label(self, text="Tablas nuevas en Farmatic: ya incluidas",
+                               font=(FUENTE, 9, "underline"), fg="#5f6562", bg=BLANCO,
+                               bd=0, cursor="hand2")
         self.nuevas.bind("<Button-1>", lambda _e: self.revisar_nuevas())
         # Loading text laid over the code's place, so the window never changes size.
         self.carga = Pulso(self)
@@ -325,10 +326,7 @@ class Ventana(tk.Frame):
     def _recibir(self, resultado: bd.Busqueda) -> None:
         self.libres, self.sin_revisar = resultado
         self.leidos = time.monotonic()
-        n = len(self.sin_revisar)
-        if n:
-            self.nuevas.config(text="Hay 1 columna nueva sin revisar" if n == 1
-                               else f"Hay {n} columnas nuevas sin revisar")
+        if self.sin_revisar:
             self.nuevas.grid(row=3, column=0, columnspan=2, sticky="w", pady=(12, 0))
         else:
             self.nuevas.grid_remove()
@@ -419,28 +417,25 @@ class Ventana(tk.Frame):
             self.after(1000, lambda: self.copia.config(text="⧉"))
 
     def revisar_nuevas(self) -> None:
-        """Ask what the new code columns hold; until answered, they count as taken codes."""
-        claves = self.sin_revisar[:10]  # the answer covers only the columns shown
+        """Say that nothing needs doing: the new columns are read already, which is the safe side."""
+        claves = self.sin_revisar
         if not claves or str(self.otro["state"]) == "disabled":
             return
-        lista, resto = "\n".join(claves), len(self.sin_revisar) - len(claves)
-        if resto:
-            lista += f"\n\n(Hay {resto} más: CNr preguntará por ellas después.)"
-        leer = messagebox.askyesnocancel(
-            "CNr", f"Desde la última revisión han aparecido estas columnas:\n\n{lista}\n\n"
-            "¿Alguna guarda códigos de artículos?\n\n"
-            "Sí: CNr las seguirá teniendo en cuenta y no volverá a avisar.\n"
-            "No: CNr dejará de leerlas (por ejemplo, si son códigos de clientes).\n"
-            "Cancelar: decidir más tarde; mientras, se tienen en cuenta.",
-            default="cancel", parent=self.raiz)
-        if leer is None:
-            return
         try:
-            bd.marcar_revisadas(cargar(self.ruta_config), claves, leer)
+            cfg = cargar(self.ruta_config)
+            bd.marcar_revisadas(cfg, claves, leer=True)
         except Exception as exc:
             messagebox.showerror("CNr", str(exc), parent=self.raiz)
             return
-        self.buscar()
+        self.sin_revisar = []
+        self.nuevas.grid_remove()
+        lista = "\n".join(claves[:10]) + (f"\n… y {len(claves) - 10} más" if len(claves) > 10 else "")
+        messagebox.showinfo(
+            "CNr", "Farmatic tiene tablas nuevas, por ejemplo tras una actualización.\n\n"
+            "No tiene que hacer nada: CNr ya las tiene en cuenta y puede seguir usando los códigos "
+            "que le da.\n\n"
+            f"Para su informático, estas son las columnas nuevas:\n{lista}\n\n"
+            f"Quedan apuntadas con «leer» en {cfg.ruta_revisadas}", parent=self.raiz)
 
     # --- menus ----------------------------------------------------------------
     def conexion(self) -> None:
