@@ -1,10 +1,11 @@
 # CNr
 
+**Busca el código nacional libre más bajo para dar de alta un artículo propio en Farmatic.**
+
 ![CNr](docs/cnr-demo.gif)
 
-**Códigos nacionales libres para Farmatic.** CNr busca el código nacional libre más bajo
-para dar de alta un artículo propio en Farmatic sin que choque con ningún código que ya
-exista: artículos, bases externas, sinónimos y el catálogo del Consejo.
+El código que da CNr no choca con ninguno que ya exista: artículos, bases externas,
+sinónimos y el catálogo del Consejo.
 
 - Al abrirse ya muestra un código; ⧉ lo copia y **Generar otro** da el siguiente.
 - **Solo lee.** Únicamente lanza `SELECT`: nunca escribe nada en Farmatic.
