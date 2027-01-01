@@ -75,8 +75,10 @@ scenes:
         - { id: name, type: html, src: { html: '<div style="font:800 60px/80px Inter,sans-serif;letter-spacing:-1.2px;color:#0f3d2a;white-space:nowrap">CN<span style="color:#1f8a5b">r</span></div>' }, at: [398, 104, 130, 80] }
         - { id: big, type: text, text: "Gratis para Windows", font: heading, size: 34, weight: 700, align: center, at: [30, 224, 740, 46] }
         - { id: sub, type: text, text: "Solo lee: nunca escribe en Farmatic", size: 24, align: center, at: [30, 286, 740, 36] }
+        - { id: made, type: text, text: "Video made with reelspec", size: 14, weight: 600, color: dim, align: right, at: [544, 420, 240, 20] }
       timeline:
         - { at: 0.1, target: logo, action: fade-in, dur: 0.4 }
         - { at: 0.1, target: name, action: fade-in, dur: 0.4 }
         - { at: 0.5, target: big, action: fade-in, dur: 0.4 }
         - { at: 0.9, target: sub, action: fade-in, dur: 0.4 }
+        - { at: 0.9, target: made, action: fade-in, dur: 0.4 }
